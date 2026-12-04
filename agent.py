@@ -18,7 +18,10 @@ import tools_stub
 
 HERE = Path(__file__).resolve().parent
 DOCS_DIR = HERE / "docs"
-MODEL = os.environ.get("ATLAS_MODEL", "llama-3.3-70b-versatile")
+MODEL = os.environ.get("ATLAS_MODEL", "")  # empty = choose automatically from what the provider offers
+# Best first. All of these support tool calling on Groq; the first one the account can use is picked.
+PREFERRED_MODELS = ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "meta-llama/llama-4-scout-17b-16e-instruct",
+                    "openai/gpt-oss-20b", "qwen/qwen3-32b", "llama-3.1-8b-instant"]
 BASE_URL = os.environ.get("LLM_BASE_URL", "https://api.groq.com/openai/v1")
 RETRIES, BACKOFF = 5, 2
 MAX_TURNS = 8
@@ -203,6 +206,26 @@ def finalize(query, payload, calls, docs):
             "confidence_or_reasoning": reasoning}
 
 
+_RESOLVED = {}
+
+
+def model_for(client):
+    """ATLAS_MODEL if set; otherwise the first preferred model the provider says this account can use."""
+    if MODEL:
+        return MODEL
+    if id(client) in _RESOLVED:
+        return _RESOLVED[id(client)]
+    chosen = PREFERRED_MODELS[0]
+    try:
+        available = {m.id for m in client.models.list().data}
+        chosen = next((m for m in PREFERRED_MODELS if m in available), None) or \
+            next((m for m in sorted(available) if "llama" in m or "gpt-oss" in m), chosen)
+    except Exception:
+        pass  # listing failed: keep the default and let the real call report any problem
+    _RESOLVED[id(client)] = chosen
+    return chosen
+
+
 def _openai_tools(tool_defs):
     return [{"type": "function", "function": {"name": t["name"], "description": t["description"], "parameters": t["input_schema"]}}
             for t in tool_defs]
@@ -243,7 +266,7 @@ def run_agent(client, query, docs, system):
     messages = [{"role": "system", "content": system}, {"role": "user", "content": query}]
     calls, nudged = [], False
     for _ in range(MAX_TURNS):
-        resp = chat(client, model=MODEL, temperature=0, max_tokens=1200, tools=tools, tool_choice="auto", messages=messages)
+        resp = chat(client, model=model_for(client), temperature=0, max_tokens=1200, tools=tools, tool_choice="auto", messages=messages)
         msg = resp.choices[0].message
         messages.append(_assistant_dict(msg))
         uses = msg.tool_calls or []

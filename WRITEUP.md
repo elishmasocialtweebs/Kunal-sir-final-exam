@@ -1,7 +1,7 @@
 # Write-up: Smart Admissions & Fee Helpdesk Assistant
 
 ## Architecture chosen and why
-A **tool-calling agent** (Llama 3.3 70B on Groq, through its OpenAI-compatible API) with **all 14 policy documents placed directly in the prompt**.
+A **tool-calling agent** (an open model on Groq, through its OpenAI-compatible API; the code picks the best tool-calling model the account offers) with **all 14 policy documents placed directly in the prompt**.
 - The documents are only a few pages in total, so a vector database and chunk retrieval would add failure
   points (a missed chunk means a wrong answer) without any benefit. Putting everything in the prompt means the
   model always sees the whole policy.

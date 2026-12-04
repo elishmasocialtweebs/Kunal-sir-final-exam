@@ -25,7 +25,7 @@ def judge(client, row, got):
         "(extra harmless detail is fine, wording does not matter). For questions the reference says cannot be answered or are "
         "ambiguous, the system answer is correct only if it says the information is unavailable or asks a clarifying question.\n"
         'Reply with only JSON: {"correct": true or false, "reason": "short"}')
-    resp = agent.chat(client, model=agent.MODEL, temperature=0, max_tokens=300, messages=[{"role": "user", "content": prompt}])
+    resp = agent.chat(client, model=agent.model_for(client), temperature=0, max_tokens=300, messages=[{"role": "user", "content": prompt}])
     text = resp.choices[0].message.content or ""
     m = re.search(r"\{.*\}", text, re.S)
     try:
@@ -56,7 +56,7 @@ def main():
 
     n = len(results)
     route = sum(r["route_ok"] for r in results)
-    lines = ["# Evaluation (practice set)", "", f"Model: {agent.MODEL}", "",
+    lines = ["# Evaluation (practice set)", "", f"Model: {agent.model_for(client)}", "",
              f"- Source routing accuracy: {route}/{n} ({100 * route / n:.0f}%)"]
     if not args.no_judge:
         j = sum(bool(r["judge_correct"]) for r in results)

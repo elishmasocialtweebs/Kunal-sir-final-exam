@@ -173,6 +173,22 @@ class Retries(Base):
             ask("q", [Bad("invalid key")])
 
 
+class ModelChoice(Base):
+    def client(self, ids):
+        return NS(models=NS(list=lambda: NS(data=[NS(id=i) for i in ids])))
+
+    def test_picks_best_available(self):
+        self.assertEqual(agent.model_for(self.client(["llama-3.1-8b-instant", "openai/gpt-oss-120b"])), "openai/gpt-oss-120b")
+        self.assertEqual(agent.model_for(self.client(["llama-3.3-70b-versatile", "whisper-large"])), "llama-3.3-70b-versatile")
+
+    def test_falls_back_to_any_llama(self):
+        self.assertEqual(agent.model_for(self.client(["whisper-large", "llama-9-new"])), "llama-9-new")
+
+    def test_listing_failure_keeps_default(self):
+        bad = NS(models=NS(list=lambda: (_ for _ in ()).throw(RuntimeError("no"))))
+        self.assertEqual(agent.model_for(bad), agent.PREFERRED_MODELS[0])
+
+
 class Cli(Base):
     def test_cli_writes_one_object_per_query_even_on_error(self):
         orig = run.answer_query
