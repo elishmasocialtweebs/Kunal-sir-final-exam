@@ -3,6 +3,9 @@
 A RAG + tool-calling agent. Policy questions are answered from retrieved excerpts of the policy documents; live questions
 and actions go through the backend functions in `tools_stub.py`. Every query returns the required JSON.
 
+## What the brief asks to submit
+`run.py` (+ modules: `agent.py`, `retrieval.py`, `offline.py`), `requirements.txt`, the one-page `WRITEUP.md`, this README, and the output (`results_practice.json`).
+
 ## Run
 
 ```bash
@@ -47,12 +50,14 @@ question -> hybrid retrieval (retrieval.py) -> top excerpts + question -> LLM ag
 | `retrieval.py` | Chunking, BM25 + character n-gram ranking, rank fusion, span merging, match strength |
 | `tools_stub.py` | Mock backend (the examiner uses their own copy; nothing here depends on edits to it) |
 | `docs/` | The 14 policy files |
+| `queries_practice.json`, `results_practice.json` | The 20 practice queries and the output of `run.py` on them (the output was produced in keyword mode; regenerate it with a key: `python run.py --queries queries_practice.json --out results_practice.json`) |
 | `qna.csv`, `qna_extra.csv` | Practice questions (20) and 26 more I wrote, with expected answers (`python eval.py --csv qna_extra.csv`) |
 | `retrieval_eval.csv`, `eval_retrieval.py` | Retrieval evaluation set and script (offline, no key); writes `RETRIEVAL_EVAL.md` |
 | `eval.py` | End-to-end evaluation (needs the key); writes `EVAL.md` |
 | `tests/` | Offline tests with a scripted fake model (no API key needed) |
 | `app.py`, `static/index.html` | Optional web front end |
-| `WRITEUP.md` | Architecture, retrieval strategy, evaluation metrics, limitations |
+| `WRITEUP.md` | **The one-page write-up** the brief asks for: architecture and why, hallucination and ambiguity, evaluation, limitations |
+| `DESIGN_NOTES.md` | Longer design notes behind the write-up |
 | `ORAL_PREP.md` | Plain-language answers to likely oral-exam questions |
 
 ## Evaluate and test

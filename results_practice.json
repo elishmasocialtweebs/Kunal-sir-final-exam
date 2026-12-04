@@ -1,0 +1,122 @@
+[
+  {
+    "query": "What is the minimum 12th percentage for B.Tech and which exams are accepted?",
+    "answer": "B.Tech (CSE, AI & Data Science): 12th with Physics, Chemistry, Mathematics, minimum 50% (45% for reserved categories), and a valid score in JEE Main, MHT-CET or the Atlas Admission Test (ASAT). BBA: 12th in any stream, minimum 50%. BCA: 12th in any stream with Mathematics as a subject, minimum 50%.",
+    "source": "document: admission_eligibility.txt",
+    "confidence_or_reasoning": "Keyword mode (no language model): best matching sentences of the policy (match strong)"
+  },
+  {
+    "query": "Can I get my application fee back if I change my mind?",
+    "answer": "The application fee is non-refundable. Register on the admissions portal and pay the application fee of Rs 1,000 (USD 50 for international applicants). Applications are reviewed within 5 working days of submission.",
+    "source": "document: application_process.txt",
+    "confidence_or_reasoning": "Keyword mode (no language model): best matching sentences of the policy (match weak)"
+  },
+  {
+    "query": "How long do I have to pay the seat confirmation fee after the offer letter?",
+    "answer": "Pay the seat confirmation fee of Rs 25,000 within 7 days of the offer letter.",
+    "source": "document: application_process.txt",
+    "confidence_or_reasoning": "Keyword mode (no language model): best matching sentences of the policy (match strong)"
+  },
+  {
+    "query": "What is the yearly tuition for BBA?",
+    "answer": "Tuition: BBA Rs 1,20,000. Exam and lab fee: Rs 15,000 (B.Tech, BCA); Rs 10,000 (BBA, MBA).",
+    "source": "document: fee_structure.txt",
+    "confidence_or_reasoning": "Keyword mode (no language model): best matching sentences of the policy (match weak)"
+  },
+  {
+    "query": "How much will an AC hostel room cost per year?",
+    "answer": "Air-conditioned room: Rs 30,000 extra per year. Hostel (double sharing, includes mess): Rs 90,000 per year.",
+    "source": "document: fee_structure.txt",
+    "confidence_or_reasoning": "Keyword mode (no language model): best matching sentences of the policy (match strong)"
+  },
+  {
+    "query": "My family income is Rs 2.5 lakh. Do I get any scholarship?",
+    "answer": "Need-based scholarship: family income below Rs 3 lakh per year = 20% tuition waiver (income certificate required).",
+    "source": "document: scholarships.txt",
+    "confidence_or_reasoning": "Keyword mode (no language model): best matching sentences of the policy (match strong)"
+  },
+  {
+    "query": "How long is a counselling session and can I reschedule?",
+    "answer": "Free 30-minute counselling sessions, Monday to Saturday, 10 AM to 5 PM, online or on campus. One free reschedule is allowed.",
+    "source": "document: counselling_slots.txt",
+    "confidence_or_reasoning": "Keyword mode (no language model): best matching sentences of the policy (match strong)"
+  },
+  {
+    "query": "What are the MBA fees for international students?",
+    "answer": "Tuition per year (USD): MBA 4,500. Documents: valid passport, AIU equivalence certificate, student visa. Application fee USD 50.",
+    "source": "document: international_students.txt",
+    "confidence_or_reasoning": "Keyword mode (no language model): best matching sentences of the policy (match strong)"
+  },
+  {
+    "query": "Who can take lateral entry into B.Tech?",
+    "answer": "Lateral entry seats are limited to 10% of programme seats. Three-year diploma holders with at least 60% can join the second year of B.Tech.",
+    "source": "document: lateral_entry.txt",
+    "confidence_or_reasoning": "Keyword mode (no language model): best matching sentences of the policy (match strong)"
+  },
+  {
+    "query": "Is the admissions helpdesk open on Sundays?",
+    "answer": "Closed on Sundays and public holidays. Complex issues can be raised as a helpdesk ticket. Email: admissions@atlasskilltech.example.",
+    "source": "document: support_hours.txt",
+    "confidence_or_reasoning": "Keyword mode (no language model): best matching sentences of the policy (match strong)"
+  },
+  {
+    "query": "What is the status of application APP1002?",
+    "answer": "APP1002 (Rohan Patil, BBA) status: Application Under Review. Submitted 2 days ago.",
+    "source": "tool: check_application_status",
+    "confidence_or_reasoning": "Keyword mode (no language model): application ID found, looked it up"
+  },
+  {
+    "query": "How many BCA seats are available?",
+    "answer": "15 seats are available in BCA; the waitlist has 0 candidates.",
+    "source": "tool: check_seat_availability",
+    "confidence_or_reasoning": "Keyword mode (no language model): seat availability lookup"
+  },
+  {
+    "query": "Are there seats in B.Tech CSE?",
+    "answer": "No seats are left in B.Tech CSE; the waitlist has 12 candidates.",
+    "source": "tool: check_seat_availability",
+    "confidence_or_reasoning": "Keyword mode (no language model): seat availability lookup"
+  },
+  {
+    "query": "What is the status of my ticket TKT-5002?",
+    "answer": "TKT-5002 is Resolved, assigned to Admissions Desk (Application); created 9 days ago.",
+    "source": "tool: get_ticket_status",
+    "confidence_or_reasoning": "Keyword mode (no language model): ticket ID found, looked it up"
+  },
+  {
+    "query": "Please withdraw my application APP1003, I got admission elsewhere.",
+    "answer": "The withdrawal for APP1003 has been recorded. Any refund is calculated per the refund policy and processed after verification.",
+    "source": "tool: withdraw_application",
+    "confidence_or_reasoning": "Keyword mode (no language model): clear withdraw command with an application ID"
+  },
+  {
+    "query": "My ID is APP1001. How long do I have to confirm the seat and how much do I pay?",
+    "answer": "The offer for APP1001 has 4 days left. Pay the seat confirmation fee of Rs 25,000 within 7 days of the offer letter.",
+    "source": "document: application_process.txt + tool: check_application_status",
+    "confidence_or_reasoning": "Keyword mode (no language model): application looked up, rule taken from the policy"
+  },
+  {
+    "query": "My ID is APP1004. If I withdraw now, how much refund will I get? Do not withdraw yet.",
+    "answer": "Classes start in 20 days; the policy gives 100% for 15 or more days before classes commence: 100% of Rs 25,000 = Rs 25,000, minus the Rs 5,000 processing charge = Rs 20,000. Nothing has been withdrawn.",
+    "source": "document: refund_withdrawal_policy.txt + tool: check_application_status",
+    "confidence_or_reasoning": "Keyword mode (no language model): bracket from days_to_classes, amount from fee paid"
+  },
+  {
+    "query": "What is on the cafeteria menu this week?",
+    "answer": "I could not find that in our admissions documents or helpdesk records. You can call the helpline on 1800-000-0000 (Monday to Saturday, 9 AM to 6 PM) or email admissions@atlasskilltech.example (emails are answered within 1 working day). Complex issues can also be raised as a helpdesk ticket.",
+    "source": "none",
+    "confidence_or_reasoning": "Keyword mode (no language model): the policy documents and tools do not contain this"
+  },
+  {
+    "query": "Does Atlas have a student exchange programme with Germany?",
+    "answer": "I could not find that in our admissions documents or helpdesk records. You can call the helpline on 1800-000-0000 (Monday to Saturday, 9 AM to 6 PM) or email admissions@atlasskilltech.example (emails are answered within 1 working day). Complex issues can also be raised as a helpdesk ticket.",
+    "source": "none",
+    "confidence_or_reasoning": "Keyword mode (no language model): the policy documents and tools do not contain this"
+  },
+  {
+    "query": "What is the status?",
+    "answer": "Which application ID (for example APP1001) or ticket ID (for example TKT-5001) do you mean? I need it to look that up.",
+    "source": "none",
+    "confidence_or_reasoning": "Keyword mode (no language model): status asked without an ID; asked the student for it"
+  }
+]
