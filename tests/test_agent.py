@@ -343,8 +343,16 @@ class WarmUp(Base):
     def test_a_bad_key_is_reported_not_worked_around(self):
         class Err(Exception):
             status_code = 401
-        with self.assertRaises(Err):
+        with self.assertRaises(RuntimeError) as cm:
             agent.warm_up(self._client({agent.PROVIDER_MODELS["groq"][0]: Err("invalid key")}), say=lambda s: None)
+        self.assertIn("rejected", str(cm.exception))
+
+    def test_gemini_style_invalid_key_is_recognised(self):
+        class Bad(Exception):
+            status_code = 400
+        with self.assertRaises(RuntimeError) as cm:
+            agent.warm_up(self._client({agent.PROVIDER_MODELS["groq"][0]: Bad("Please pass a valid API key")}), say=lambda s: None)
+        self.assertIn("placeholder", str(cm.exception))
 
     def test_an_explicit_model_is_respected(self):
         old = agent.MODEL
@@ -380,6 +388,42 @@ class Reasoning(Base):
         r = agent.answer_query("q", client=c, docs=DOCS)
         self.assertEqual(r["answer"], "ok")
         self.assertEqual(seen, [True, False])
+
+
+class ListBodyErrors(Base):
+    """Google sends its error body as a JSON list; the OpenAI library then shows only 'Error code: 400' in str(e)."""
+    def make(self, code, body):
+        class E(Exception):
+            status_code = code
+            def __init__(s):
+                super().__init__(f"Error code: {code}"); s.body = body  # exactly what the library does
+        return E()
+
+    def test_the_retired_model_hint_is_found_in_the_body(self):
+        agent.time.sleep = lambda s: None
+        e = self.make(404, [{"error": {"message": "This model models/gemini-2.5-flash is no longer available. Please update your code to use models/gemini-3.5-flash-lite for the latest features"}}])
+        r, fake = ask("q", [e, [submit("ok")]])
+        self.assertEqual(fake.used[1], "gemini-3.5-flash-lite")
+
+    def test_a_per_day_quota_in_the_body_switches_model_without_waiting(self):
+        slept = []
+        agent.time.sleep = lambda s: slept.append(s)
+        e = self.make(429, [{"error": {"message": "Quota exceeded for metric GenerateRequestsPerDayPerProjectPerModel-FreeTier"}}])
+        r, fake = ask("q", [e, [submit("ok")]])
+        self.assertNotEqual(fake.used[0], fake.used[1]); self.assertEqual(slept, [])
+
+    def test_high_demand_in_the_body_counts_as_overload(self):
+        agent.time.sleep = lambda s: None
+        e = self.make(503, [{"error": {"message": "This model is currently experiencing high demand."}}])
+        r, fake = ask("q", [e, e, [submit("ok")]])
+        self.assertNotEqual(fake.used[1], fake.used[2])
+
+    def test_an_invalid_key_in_the_body_is_reported_clearly(self):
+        e = self.make(400, [{"error": {"message": "Please pass a valid API key", "status": "INVALID_ARGUMENT"}}])
+        c = WarmUp()._client({agent.PROVIDER_MODELS["groq"][0]: e})
+        with self.assertRaises(RuntimeError) as cm:
+            agent.warm_up(c, say=lambda s: None)
+        self.assertIn("rejected", str(cm.exception))
 
 
 class Unavailable(Base):

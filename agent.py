@@ -378,10 +378,12 @@ def warm_up(client, say=print, max_models=6):
             _BAD.add(m)
         except Exception as e:
             status = getattr(e, "status_code", None)
-            if status in (401, 403):
-                raise  # a bad key is not a reason to try other models
+            if status in (401, 403) or (status == 400 and "api key" in describe_error(e).lower()):
+                # a rejected key is not a reason to try other models (Gemini reports it as a 400 "Please pass a valid API key")
+                raise RuntimeError("The API key was rejected by the provider. Check that it is the real key, not placeholder text, "
+                                   "and that it belongs to the provider you selected (LLM_PROVIDER).") from e
             reason = {503: "busy", 529: "busy", 404: "not available", 429: "rate limited or out of quota"}.get(status, "error")
-            if status == 400 and "reasoning" in str(e).lower():
+            if status == 400 and "reasoning" in describe_error(e).lower():
                 reason = "does not accept the reasoning setting"
             say(f"Skipping model {m}: {reason}")
             if m in _BAD:
@@ -451,7 +453,7 @@ def chat(client, _deadline=None, **kw):
         try:
             return client.chat.completions.create(**kw)
         except Exception as e:
-            status, text = getattr(e, "status_code", None), str(e)
+            status, text = getattr(e, "status_code", None), describe_error(e)  # str(e) hides the message when the body is a JSON list (Gemini)
             low = text.lower()
             if status == 400 and "reasoning_effort" in kw and ("reasoning_effort" in low or ("reasoning" in low and any(
                     k in low for k in ("not supported", "unsupported", "invalid", "unknown", "unrecognized")))):
