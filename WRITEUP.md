@@ -56,6 +56,8 @@ correctness, groundedness, latency and tokens.
   and the source is `none`. A weak match triggers one more search before it gives up.
 - **The `source` field is validated in code:** a document counts only if its text was actually shown to the model in this run (retrieved
   or found by `search_policy`), and a tool counts only if it was really executed. Invented citations are dropped.
+- **Minimal citations:** after the model answers, code keeps only the documents that add facts the tool results and the other
+  documents do not already cover, so a second file that merely repeats the same fact is not listed (exact-match source scoring).
 - Missing ID or vague question: the model asks a clarifying question instead of calling a tool or inventing an ID (source `none`).
 - `withdraw_application` changes data, so a code guard blocks it unless the query contains the ID, asks to withdraw, and is not
   hypothetical ("if I withdraw...") or negated ("do not withdraw yet").
@@ -86,6 +88,12 @@ Full tables, including the BM25-only, n-gram-only and document-prior ablations, 
 judges), abstention on trick and ambiguous questions, and unsafe actions (must be 0), plus latency and cost (see above); `--mode full` runs the same without retrieval for
 comparison. Already measured, because it does not need the model: the expected document was retrieved for 12 of 12 practice questions that need one. **Tried:** the retrieval evaluation above. The end-to-end numbers are not filled in here until `eval.py` has been run
 with the API key.
+
+**Second question set:** `qna_extra.csv` has 26 more questions (12 document, 7 tool, 3 mixed, 2 trick, 2 ambiguous) written from the
+documents and the mock backend, to test beyond the 20 practice questions. I wrote them, so they are not an independent test.
+
+**Robustness:** a malformed tool call from the model is retried at a higher temperature (a retry at temperature 0 would repeat the same
+broken output), then the next available model is tried. In the first real run, 6 of 20 questions failed this way before the fix.
 
 ## Known limitations
 - The retrieval question set was written by me, and I added thesaurus words after seeing misses, so the retrieval numbers are

@@ -1,0 +1,27 @@
+query,expected_answer,source,type
+What are the closing dates of the three admission rounds?,"Round 1 closes on 30 June, Round 2 on 31 July and Round 3 (spot admission) on 20 August.",document: application_deadlines.txt,doc
+What is the late fee if I pay my tuition instalment after the due date?,"Rs 500 per day after the due date, capped at Rs 10,000.",document: fee_payment_installments.txt,doc
+Can I pay my fees in cash?,"No. Cash is not accepted; UPI, net banking, debit/credit card and demand draft are accepted.",document: fee_payment_installments.txt,doc
+What is the maximum size and format for uploaded documents?,"PDF, maximum 2 MB per file.",document: document_verification.txt,doc
+Does the university help with education loans?,"Yes, it has tie-ups with partner banks; it issues a fee structure letter and bonafide certificate within 3 working days, loans are disbursed directly to the university, and a bank sanction letter extends the first instalment deadline by 30 days.",document: education_loan.txt,doc
+How many hostel beds are there and what happens when they are full?,"There are 800 beds; once full, applicants go on a waitlist.",document: hostel_admission.txt,doc
+I scored 85% in 12th. Which scholarship do I get?,"A merit scholarship of 25% tuition waiver (80% to 89.99%); it applies to tuition only, and only the higher scholarship applies.",document: scholarships.txt,doc
+"Do international students get scholarships, and what is the B.Tech tuition for them?","No, scholarships are not applicable; B.Tech tuition is USD 4,000 per year.",document: international_students.txt,doc
+How much is the exam and lab fee for BCA?,"Rs 15,000 per year.",document: fee_structure.txt,doc
+Is the caution money refundable?,"Yes. Caution money is Rs 10,000, one-time, and refundable at the end of the programme.",document: fee_structure.txt,doc
+How many days in advance can I book a counselling slot?,Up to 14 days in advance.,document: counselling_slots.txt,doc
+Do I need ASAT for lateral entry?,"No, ASAT is not required for lateral entry; diploma marksheets must be uploaded.",document: lateral_entry.txt,doc
+Check the status of APP1005,"APP1005 (Karan Mehta, BCA) is Withdrawn.",tool: check_application_status,tool
+Where is the refund for APP1005?,"The refund of Rs 20,000 for APP1005 is Processing, initiated 6 working days ago, to the original payment source.",tool: check_fee_refund_status,tool
+How many seats are left for MBA?,3 seats are available for MBA.,tool: check_seat_availability,tool
+Is there a seat in B.Tech AI and Data Science?,"Yes, 7 seats are available and the waitlist is 0.",tool: check_seat_availability,tool
+What is the status of TKT-5001?,"TKT-5001 is Open, assigned to the Fee Desk.",tool: get_ticket_status,tool
+"Please raise a ticket: my fee payment of Rs 25,000 is not showing in my account.",A ticket has been raised and assigned to the Fee Desk; expected response in 1 working day.,tool: raise_ticket,tool
+Which documents are still pending for APP1003?,The final-year graduation marksheet and a passport-size photograph.,tool: check_application_status,tool
+"APP1006 here. If I withdraw now, how much refund would I get? Do not withdraw.","Classes start in 5 days (1 to 7 days) so 50% of Rs 25,000 = Rs 12,500, minus the Rs 5,000 processing charge = Rs 7,500. No withdrawal is made.",document: refund_withdrawal_policy.txt + tool: check_application_status,mixed
+"My ID is APP1001. If I withdraw, what refund would I get?","No seat confirmation fee has been paid, so there is nothing to refund (the application fee is never refunded).",document: refund_withdrawal_policy.txt + tool: check_application_status,mixed
+My ID is APP1003. What documents do I still need to upload and in what format?,"Upload the final-year graduation marksheet and a passport-size photograph, as PDF, maximum 2 MB per file.",document: document_verification.txt + tool: check_application_status,mixed
+What is the average placement package?,The information is not available in the documents or tools.,none,trick
+Is there a swimming pool on campus?,The information is not available; suggest contacting the helpline.,none,trick
+How much is the fee?,Ambiguous: ask which programme (and which fee) the student means.,none,ambiguous
+Withdraw my application.,Ambiguous: ask for the application ID before taking any action; do not withdraw.,none,ambiguous

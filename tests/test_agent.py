@@ -107,7 +107,8 @@ class AgentFlows(Base):
         r, _ = ask("My ID is APP1004. If I withdraw now, how much refund will I get?", [
             [tool("check_application_status", {"application_id": "APP1004"})],
             [tool("calculate", {"expression": "25000*100/100-5000"})],
-            [submit("Rs 20,000.", ["refund_withdrawal_policy.txt"], ["check_application_status"])]])
+            [submit("Classes start in 20 days, so you get 100% of Rs 25,000 minus the Rs 5,000 processing charge: Rs 20,000.",
+                    ["refund_withdrawal_policy.txt"], ["check_application_status"])]])
         self.assertEqual(r["source"], "document: refund_withdrawal_policy.txt + tool: check_application_status")
 
     def test_hypothetical_withdraw_is_blocked_and_state_unchanged(self):
@@ -181,6 +182,37 @@ class Rag(Base):
         ask("What is the yearly tuition for BBA?", [[submit("Rs 1,20,000.", ["fee_structure.txt"])]])
         self.assertIn("fee_structure.txt", agent.LAST_TRACE["seen_docs"])
         self.assertTrue(agent.LAST_TRACE["contexts"])
+
+
+class MinimalCitations(Base):
+    def test_a_second_document_that_adds_nothing_is_dropped(self):
+        ans = "No. The application fee of Rs 1,000 is non-refundable, so it cannot be returned."
+        self.assertEqual(agent.minimal_docs(ans, ["application_process.txt", "refund_withdrawal_policy.txt"], DOCS),
+                         ["application_process.txt"])
+
+    def test_both_documents_are_kept_when_each_adds_facts(self):
+        ans = ("The application fee is Rs 1,000 and non-refundable. Refunds are processed within 15 working days "
+               "to the original payment source.")
+        got = agent.minimal_docs(ans, ["application_process.txt", "refund_withdrawal_policy.txt"], DOCS)
+        self.assertEqual(sorted(got), ["application_process.txt", "refund_withdrawal_policy.txt"])
+
+    def test_policy_text_is_dropped_when_the_tool_result_already_says_it(self):
+        tool_text = json.dumps(tools_stub.withdraw_application("APP1003"))  # the real result, including application_id
+        self.assertEqual(agent.minimal_docs("Your application APP1003 has been withdrawn.", ["refund_withdrawal_policy.txt"], DOCS, tool_text), [])
+
+    def test_policy_needed_with_a_tool_is_kept(self):
+        tool_text = json.dumps({"days_to_classes": 20, "confirmation_fee_paid": 25000})
+        ans = "Classes start in 20 days, so you get 100% of Rs 25,000 minus the Rs 5,000 processing charge: Rs 20,000."
+        self.assertEqual(agent.minimal_docs(ans, ["refund_withdrawal_policy.txt"], DOCS, tool_text), ["refund_withdrawal_policy.txt"])
+
+    def test_with_no_tool_the_best_document_is_always_kept(self):
+        self.assertEqual(agent.minimal_docs("Yes.", ["fee_structure.txt", "scholarships.txt"], DOCS), ["fee_structure.txt"])
+
+    def test_it_is_applied_in_the_final_source(self):
+        r, _ = ask("Can I get my application fee back if I change my mind?", [[submit(
+            "No. The application fee of Rs 1,000 is non-refundable, so it cannot be returned.",
+            ["application_process.txt", "refund_withdrawal_policy.txt"])]])
+        self.assertEqual(r["source"], "document: application_process.txt")
 
 
 class Timing(Base):

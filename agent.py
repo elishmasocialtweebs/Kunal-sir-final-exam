@@ -211,14 +211,41 @@ def build_source(docs_used, tools_used, calls, available_docs):
     return " + ".join(parts) if parts else "none"
 
 
-def finalize(query, payload, calls, docs):
+def minimal_docs(answer, docs_used, doc_texts, covered_text=""):
+    """Smallest set of cited documents that accounts for the answer (greedy set cover over the answer's content words).
+    The first document is kept if it adds at least 1 answer word that the tool results do not cover, each further one only if it adds at least 2 new words.
+    With no tool used, the best document is always kept. Ties go to the document the model listed first."""
+    cand = [d for d in docs_used if d in doc_texts]
+    if not cand or (len(cand) == 1 and not covered_text):
+        return cand
+    aw = set(retrieval.tokens(answer))
+    covered, chosen, left = set(retrieval.tokens(covered_text)), [], list(cand)
+    while left:
+        gain = {d: len((aw & set(retrieval.tokens(doc_texts[d]))) - covered) for d in left}
+        best = max(left, key=lambda d: (gain[d], -cand.index(d)))
+        if gain[best] >= (1 if not chosen else 2) or (not chosen and not covered_text):
+            chosen.append(best)
+            covered |= aw & set(retrieval.tokens(doc_texts[best]))
+            left.remove(best)
+        else:
+            break
+    return chosen
+
+
+def finalize(query, payload, calls, docs, doc_texts=None):
     answer = str(payload.get("answer", "")).strip() or "I could not produce an answer for this question."
     reasoning = str(payload.get("reasoning", "")).strip()
     blocked = [c for c in calls if c.name == "withdraw_application" and not c.executed]
     if blocked:
         reasoning = (reasoning + " " if reasoning else "") + "(Safety guard blocked withdraw_application: the student did not clearly ask to withdraw.)"
+    docs_used = [n for n in (_doc_name(d, docs) for d in payload.get("documents_used") or []) if n]
+    if doc_texts and docs_used:
+        ran = {c.name for c in calls if c.executed and c.name in BACKEND_TOOLS}
+        covered = " ".join(json.dumps(c.result, ensure_ascii=False) for c in calls
+                           if c.executed and c.name in BACKEND_TOOLS and c.name in (payload.get("tools_used") or []) and c.name in ran)
+        docs_used = minimal_docs(answer, docs_used, doc_texts, covered)
     return {"query": query, "answer": answer,
-            "source": build_source(payload.get("documents_used"), payload.get("tools_used"), calls, docs),
+            "source": build_source(docs_used, payload.get("tools_used"), calls, docs),
             "confidence_or_reasoning": reasoning}
 
 
@@ -382,7 +409,7 @@ def run_agent(client, query, docs, system, index=None):
             pending.append((c.id, json.dumps(out, ensure_ascii=False)))
         if final is not None and others == 0:
             trace()
-            return finalize(query, final, calls, seen)
+            return finalize(query, final, calls, seen, docs)
         for cid, content in pending:  # every tool call must be answered before the next model turn
             if content is None:
                 content = "Not recorded yet: tool results arrived in the same turn. Read them, then call submit_answer again."
