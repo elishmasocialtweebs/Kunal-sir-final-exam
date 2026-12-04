@@ -345,6 +345,17 @@ def chat(client, _deadline=None, **kw):
             malformed = any(k in low for k in ("tool_use_failed", "tool call validation failed", "parsing failed", "failed to parse",
                                                 "failed_generation", "could not be parsed"))
             missing_model = status == 404 and "model" in low
+            if status == 429 and any(k in low for k in ("tokens per day", "(tpd)", "requests per day", "(rpd)")):
+                # the whole day's allowance for THIS model is gone: waiting is pointless, switch to another model
+                if MODEL:
+                    raise
+                _BAD.add(kw.get("model"))
+                nxt = model_for(client)
+                if nxt in _BAD:
+                    raise RuntimeError("Every available model has used up its daily token limit on this account. "
+                                       "Try again later, or use another provider (LLM_BASE_URL / LLM_API_KEY).") from e
+                kw["model"], kw["temperature"], malformed_in_a_row = nxt, 0, 0
+                continue
             if missing_model or (malformed and malformed_in_a_row >= len(MALFORMED_TEMPS)):
                 if not MODEL:
                     _BAD.add(kw.get("model"))

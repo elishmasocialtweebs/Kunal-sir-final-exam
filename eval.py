@@ -16,6 +16,7 @@ Metrics
 Run:  python eval.py                 RAG (default)
       python eval.py --mode full     all documents in the prompt, to compare with RAG
       python eval.py --no-judge      skip the two judge metrics
+      python eval.py --judge-model openai/gpt-oss-20b   judge with another model (separate daily token allowance)
       python eval.py --ttft          also measure time to first token"""
 import argparse, csv, json, math, re
 from collections import defaultdict
@@ -31,8 +32,11 @@ def docs_of(s):
     return {p.strip()[len("document:"):].strip() for p in str(s).split("+") if p.strip().startswith("document:")}
 
 
+JUDGE_MODEL = None  # set by --judge-model; each model has its own daily token allowance, so judging with another model saves the main one
+
+
 def ask_judge(client, prompt, key):
-    resp = agent.chat(client, model=agent.model_for(client), temperature=0, max_tokens=300, messages=[{"role": "user", "content": prompt}])
+    resp = agent.chat(client, model=JUDGE_MODEL or agent.model_for(client), temperature=0, max_tokens=300, messages=[{"role": "user", "content": prompt}])
     text = resp.choices[0].message.content or ""
     m = re.search(r"\{.*\}", text, re.S)
     try:
@@ -68,9 +72,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--csv", default="qna.csv")
     ap.add_argument("--no-judge", action="store_true")
+    ap.add_argument("--judge-model", default=None, help="model used for the two judges (default: the same model as the assistant)")
     ap.add_argument("--ttft", action="store_true", help="also measure time to first token (one extra streamed call per question)")
     ap.add_argument("--mode", default=agent.CONTEXT_MODE, choices=["rag", "full"])
     args = ap.parse_args()
+    global JUDGE_MODEL
+    JUDGE_MODEL = args.judge_model
     rows = list(csv.DictReader(open(args.csv, encoding="utf-8")))
     client = agent.make_client()
     results = []

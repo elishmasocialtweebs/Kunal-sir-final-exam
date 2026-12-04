@@ -353,6 +353,25 @@ class Retries(Base):
         r, _ = ask("q", [APITimeoutError("Request timed out."), [submit("ok")]])
         self.assertEqual(r["answer"], "ok")
 
+    def test_a_used_up_daily_allowance_switches_model_at_once(self):
+        class Limited(Exception):
+            status_code = 429
+        slept = []
+        agent.time.sleep = lambda s: slept.append(s)
+        tpd = Limited("Error code: 429 - Rate limit reached for model `x` on tokens per day (TPD): Limit 200000, Used 199702")
+        r, fake = ask("q", [tpd, [submit("ok")]])
+        self.assertEqual(r["answer"], "ok")
+        self.assertNotEqual(fake.used[0], fake.used[1])
+        self.assertEqual(slept, [])  # no pointless waiting
+
+    def test_when_every_model_is_out_the_error_is_clear(self):
+        class Limited(Exception):
+            status_code = 429
+        tpd = Limited("429 tokens per day (TPD) limit")
+        with self.assertRaises(RuntimeError) as cm:
+            ask("q", [tpd] * 20)
+        self.assertIn("daily token limit", str(cm.exception))
+
     def test_real_errors_are_not_swallowed(self):
         class Bad(Exception):
             status_code = 401
