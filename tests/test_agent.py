@@ -263,6 +263,7 @@ class ProviderQuirks(Base):
         class Busy(Exception):
             status_code = 503
         msg = "This model is currently experiencing high demand. Spikes in demand are usually temporary."
+        agent.time.sleep = lambda s: None
         r, fake = ask("q", [Busy(msg), Busy(msg), [submit("ok")]])
         self.assertEqual(r["answer"], "ok")
         self.assertEqual(fake.used[0], fake.used[1])      # one retry on the same model
