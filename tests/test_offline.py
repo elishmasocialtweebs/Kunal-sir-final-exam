@@ -110,6 +110,15 @@ class Policy(Base):
         self.assertIn("Cash is not accepted", r["answer"])
         self.assertIn("Closed on Sundays", ask("Is the admissions helpdesk open on Sundays?")["answer"])
 
+    def test_a_when_question_gets_a_date_not_a_look_alike_sentence(self):
+        r = ask("When do classes start?")
+        self.assertIn("first Monday of August", r["answer"])
+        self.assertEqual(r["source"], "document: application_deadlines.txt")
+        self.assertIn("31 July", ask("When does round 2 close?")["answer"])
+
+    def test_how_long_gets_a_duration(self):
+        self.assertIn("5 working days", ask("How long does the application review take?")["answer"])
+
     def test_it_is_fast(self):
         import time
         t = time.perf_counter()

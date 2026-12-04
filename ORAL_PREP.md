@@ -86,6 +86,43 @@ correct answer that cites a different but valid document.
 Add embeddings and a reranker; stream the final answer; cache repeated questions; run independent tool calls in parallel; build a larger
 held-out question set written by someone else.
 
+
+## Data, storage and latency (very likely questions)
+
+**A. Where is the database stored? What did you use?**
+There is no database server. The 14 policy documents are plain `.txt` files in the `docs/` folder. At start-up the program reads them,
+cuts them into 23 small chunks and builds the search index in memory (Python dictionaries); this takes milliseconds, so nothing is saved
+to disk. The mock backend (`tools_stub.py`) also lives in memory and resets on every run. So there is no vector database and no embeddings:
+the "vectors" are sparse word-weight vectors (BM25 and character n-grams). For a bigger corpus I would use Postgres with pgvector, or Chroma or
+FAISS with embeddings; with 14 short files that would add complexity and failure points for no gain.
+
+**B. What is latency, and how did you handle it?**
+Latency is the time from the question to the final answer. In an agent it is a sum: retrieval + every model call + every tool call + any
+retries or waiting on rate limits. What I did:
+1. Retrieval runs before the model call and takes about 1 ms, so a policy question needs only one model call (no extra "search" round trip).
+2. Only the relevant excerpts go in the prompt (about 19% of the policy text, about 2,100 tokens), so the model reads less.
+3. The calculator and the backend tools run in the same process (under a millisecond).
+4. Models are asked to think less (low reasoning effort), which shortens each call.
+5. At start-up a tiny test message is sent to each candidate model; busy, retired or over-quota models are skipped and the fastest working one is used.
+6. A time limit per question (75 s on the web page) returns a polite "busy" message instead of waiting forever; the page shows elapsed seconds.
+7. Retries with waiting for rate limits, a higher temperature for a malformed tool call, and an automatic switch to another model when one is busy or out of quota.
+8. If the model service fails or there is no key, the keyword-only mode answers in about 0.2 ms.
+Measured with `eval.py`: mean, p50 and p95 latency, the split between retrieval, model calls and tools, steps and tokens per question.
+My real run with `gemini-3.5-flash-lite`: mean 5.2 s per question, p95 7.6 s, one model call for policy questions.
+Not done: streaming the answer, caching, running tool calls in parallel, routing easy questions to a smaller model.
+
+**C. What is TTFT, and is it part of latency?**
+TTFT is Time To First Token: how long after sending the request the first generated token arrives. Yes, it is part of latency, the first part:
+latency is roughly TTFT + (number of output tokens x time per token), and TTFT itself is mostly network time plus the model reading the prompt.
+It matters for streamed chat, because the user sees text starting at TTFT even though the full answer takes longer. In an agent it is less
+helpful on its own: tool-call steps produce no text the user can read, so the user-visible TTFT is close to the whole latency unless the final
+answer is streamed. My final answer is produced through a `submit_answer` tool call and is not streamed, so I report two numbers:
+end-to-end latency, and (with `python eval.py --ttft`) the true TTFT of the first streamed model call.
+
+**D. How would you reduce latency further?**
+Stream the final answer so the user sees text at TTFT; cache repeated questions; run independent tool calls in parallel; use a smaller or faster
+model for easy questions; shorten the prompt and the tool descriptions; keep a warm connection to the provider.
+
 ## Numbers worth remembering
 - 14 documents, 23 chunks of up to 3 lines; top 4 chunks per search (about 18% of the policy text).
 - Retrieval on my 55 questions: Hit@3 = 1.00, MRR = 0.95; the expected document was retrieved for 12 of 12 practice questions that need one.

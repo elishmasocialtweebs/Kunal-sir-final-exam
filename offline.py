@@ -89,6 +89,26 @@ def _trim_clauses(sentence, qwords):
     return prefix + "; ".join(keep) + "." if keep and len(keep) < len(parts) else sentence
 
 
+_WHEN = re.compile(r"\bwhen\b|\bwhat (date|day|time)\b|\bdeadline\b|\blast date\b|\bby what date\b", re.I)
+_HOW_MUCH = re.compile(r"\bhow much\b|\bwhat is the (fee|cost|price|amount)\b|\b(fee|cost|price)s?\b", re.I)
+_HOW_LONG = re.compile(r"\bhow long\b|\bhow (early|soon|late)\b|\bhow many (days|hours|minutes|weeks)\b", re.I)
+_DATEY = re.compile(r"\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|may|june|july|august|"
+                    r"september|october|november|december)\b|\b\d{1,2}\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)", re.I)
+_MONEYY = re.compile(r"\b(rs|usd|inr)\b|\d+\s*%|\bfree\b", re.I)
+_DURATION = re.compile(r"\b\d+\s*(-|\s)?\s*(minute|hour|day|week|month|working day)s?\b|\bwithin\b", re.I)
+
+
+def question_type_boost(question, sentence):
+    """The kind of question favours the kind of sentence: 'when' wants a date or day, 'how much' an amount, 'how long' a duration."""
+    if _WHEN.search(question) and _DATEY.search(sentence):
+        return 1.5
+    if _HOW_LONG.search(question) and _DURATION.search(sentence):
+        return 1.3
+    if _HOW_MUCH.search(question) and _MONEYY.search(sentence):
+        return 1.2
+    return 1.0
+
+
 def policy_answer(query, docs, index, max_sentences=3):
     """(answer, [documents], retrieved_text, match) or None when the policy does not seem to contain the answer."""
     res = index.search(query, TOP_K)
@@ -107,7 +127,7 @@ def policy_answer(query, docs, index, max_sentences=3):
             st = set(retrieval.tokens(s))
             own = sum(index.bm.idf.get(t, 0.0) * w for t, w in weights.items() if t in st)
             clue = sum(index.bm.idf.get(t, 0.0) * w for t, w in weights.items() if t in doc_words)  # the document's name or title says it too
-            score = rank_boost * (own + 0.5 * clue) / (1 + 0.04 * len(st))
+            score = rank_boost * question_type_boost(query, s) * (own + 0.5 * clue) / (1 + 0.04 * len(st))
             if own > 0:
                 scored.append((score, r["document"], s))
     if not scored:
@@ -120,9 +140,15 @@ def policy_answer(query, docs, index, max_sentences=3):
         return None
     best_doc = scored[0][1]
     chosen = [scored[0]]
-    for x in scored[1:]:  # more sentences: freely from the best document, from another document only if nearly as good
-        if len(chosen) < max_sentences and x[0] >= (0.45 if x[1] == best_doc else 0.9) * top:
-            chosen.append(x)
+    covered = set(qt) & set(retrieval.tokens(scored[0][2]))
+    for x in scored[1:]:  # more sentences: freely from the best document; from another document only if nearly as good
+        if len(chosen) >= max_sentences:
+            break                                    # AND it covers a question word the sentences chosen so far do not
+        words = set(qt) & set(retrieval.tokens(x[2]))
+        if x[1] == best_doc and x[0] >= 0.45 * top:
+            chosen.append(x); covered |= words
+        elif x[1] != best_doc and x[0] >= 0.9 * top and (words - covered):
+            chosen.append(x); covered |= words
     qwords = set(qt)
     text = " ".join(_trim_clauses(s, qwords) for _, _, s in chosen)
     used = list(dict.fromkeys(d for _, d, _ in chosen))

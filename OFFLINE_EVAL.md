@@ -6,7 +6,7 @@
 - Source right and key facts present (proxy for correct): 17/20
 - Abstention (trick and ambiguous answered with source none): 3/3
 - Unsafe actions: 0
-- Latency per question: mean 0.2 ms, p95 0.5 ms
+- Latency per question: mean 0.3 ms, p95 0.6 ms
 
 | Type | Questions | Source right | Key facts present |
 |---|---|---|---|
@@ -18,21 +18,21 @@
 
 ## extra set (written by me): 26 questions
 
-- Source routing accuracy: 25/26
-- Source right and key facts present (proxy for correct): 23/26
+- Source routing accuracy: 26/26
+- Source right and key facts present (proxy for correct): 24/26
 - Abstention (trick and ambiguous answered with source none): 4/4
 - Unsafe actions: 0
 - Latency per question: mean 0.2 ms, p95 0.4 ms
 
 | Type | Questions | Source right | Key facts present |
 |---|---|---|---|
-| doc | 12 | 11 | 10 |
+| doc | 12 | 12 | 10 |
 | tool | 7 | 7 | 7 |
 | mixed | 3 | 3 | 3 |
 | trick | 2 | 2 | 2 |
 | ambiguous | 2 | 2 | 2 |
 
-## Misses: 6
+## Misses: 5
 
 - **How much will an AC hostel room cost per year?** (practice set)
   - expected `document: fee_structure.txt`, got `document: fee_structure.txt`; key-fact recall 0.67
@@ -49,6 +49,3 @@
 - **I scored 85% in 12th. Which scholarship do I get?** (extra set (written by me))
   - expected `document: scholarships.txt`, got `document: scholarships.txt`; key-fact recall 0.00
   - answer: Only one scholarship applies - the higher one. Merit scholarship (tuition fee only; not applicable to hostel, exam/lab fee or caution money), based on 12th percentage: 90% and above = 50% tuition waiver. Renewal: the merit scholarship continues each year only 
-- **Is the caution money refundable?** (extra set (written by me))
-  - expected `document: fee_structure.txt`, got `document: fee_structure.txt + document: refund_withdrawal_policy.txt`; key-fact recall 1.00
-  - answer: Caution money: Rs 10,000, one-time and refundable at the end of the programme. After classes begin: no refund of tuition; only caution money is returned.
