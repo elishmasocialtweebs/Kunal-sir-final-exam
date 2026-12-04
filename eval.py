@@ -80,6 +80,7 @@ def main():
     JUDGE_MODEL = args.judge_model
     rows = list(csv.DictReader(open(args.csv, encoding="utf-8")))
     client = agent.make_client()
+    agent.warm_up(client)  # pick a model that is up right now
     results = []
     by_type = defaultdict(lambda: defaultdict(int))
     for row in rows:

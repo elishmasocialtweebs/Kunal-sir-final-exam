@@ -280,6 +280,46 @@ class ProviderQuirks(Base):
         self.assertEqual(slept, [])
 
 
+class WarmUp(Base):
+    def _client(self, outcomes):
+        """outcomes: model name -> None (works) or an exception to raise."""
+        class C:
+            def __init__(s):
+                s.chat = s; s.completions = s; s.tried = []
+            def create(s, **kw):
+                s.tried.append(kw["model"])
+                err = outcomes.get(kw["model"])
+                if err:
+                    raise err
+                return NS(choices=[NS(message=NS(content="OK", tool_calls=None))])
+        return C()
+
+    def test_it_skips_busy_and_retired_models_and_uses_the_first_that_answers(self):
+        class Err(Exception):
+            def __init__(self, code): self.status_code = code
+        first, second, third = agent.PROVIDER_MODELS["groq"][:3]
+        c = self._client({first: Err(503), second: Err(404)})
+        said = []
+        got = agent.warm_up(c, say=said.append)
+        self.assertEqual(got, third)
+        self.assertEqual(agent.model_for(c), third)  # later calls use it, not the busy ones
+        self.assertEqual(sum("Skipping" in s for s in said), 2)
+
+    def test_a_bad_key_is_reported_not_worked_around(self):
+        class Err(Exception):
+            status_code = 401
+        with self.assertRaises(Err):
+            agent.warm_up(self._client({agent.PROVIDER_MODELS["groq"][0]: Err("invalid key")}), say=lambda s: None)
+
+    def test_an_explicit_model_is_respected(self):
+        old = agent.MODEL
+        agent.MODEL = "my-model"
+        try:
+            self.assertEqual(agent.warm_up(self._client({}), say=lambda s: None), "my-model")
+        finally:
+            agent.MODEL = old
+
+
 class Unavailable(Base):
     def test_message_uses_the_contact_details_from_the_document(self):
         msg = agent.unavailable_message(DOCS)

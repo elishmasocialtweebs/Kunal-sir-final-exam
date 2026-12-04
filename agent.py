@@ -342,6 +342,31 @@ def model_for(client):
     return pool[0] if pool else (preferred[0] if preferred else "")
 
 
+def warm_up(client, say=print, max_models=8):
+    """Find a model that is up right now: send each candidate a tiny message and skip the ones that are busy (503), retired (404)
+    or out of quota (429); the first that answers becomes the one used. Returns its name. Costs a few tokens."""
+    if MODEL:
+        say(f"Using model {MODEL} (set by ATLAS_MODEL)")
+        return MODEL
+    probe = client.with_options(timeout=20, max_retries=0) if hasattr(client, "with_options") else client
+    for _ in range(max_models):
+        m = model_for(client)
+        try:
+            probe.chat.completions.create(model=m, messages=[{"role": "user", "content": "Reply OK"}], max_tokens=8)
+            say(f"Using model {m}")
+            return m
+        except Exception as e:
+            status = getattr(e, "status_code", None)
+            if status in (401, 403):
+                raise  # a bad key is not a reason to try other models
+            reason = {503: "busy", 529: "busy", 404: "not available", 429: "rate limited or out of quota"}.get(status, "error")
+            say(f"Skipping model {m}: {reason}")
+            if m in _BAD:
+                break  # nothing new left to try
+            _BAD.add(m)
+    return model_for(client)
+
+
 def _openai_tools(tool_defs):
     return [{"type": "function", "function": {"name": t["name"], "description": t["description"], "parameters": t["input_schema"]}}
             for t in tool_defs]

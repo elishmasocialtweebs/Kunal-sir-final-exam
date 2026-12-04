@@ -67,6 +67,11 @@ def main():
     args = ap.parse_args()
     if not agent.provider_config():
         raise SystemExit("Set an API key in this terminal first, for example: export GROQ_API_KEY=...  (or ANTHROPIC_API_KEY / OPENAI_API_KEY)")
+    print("Checking which model is available...")
+    try:
+        agent.warm_up(agent._client(None))
+    except Exception as e:  # keep starting: the page then shows the real error per question
+        print("Could not check the model service:", agent.describe_error(e)[:200])
     srv = make_server(args.port)
     print(f"Helpdesk running at http://127.0.0.1:{args.port}   (Ctrl+C to stop)")
     try:
