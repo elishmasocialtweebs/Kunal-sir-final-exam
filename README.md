@@ -19,6 +19,17 @@ OpenAI-compatible endpoint. Model: chosen automatically from the models the acco
 Optional environment variables: `ATLAS_MODEL` (a specific model), `LLM_BASE_URL` + `LLM_API_KEY` (another OpenAI-compatible
 provider), `ATLAS_CONTEXT=full` (put all documents in the prompt instead of retrieving; only for comparison).
 
+## Keyword-only mode (no language model, no key)
+
+`offline.py` answers with rules and retrieval only: it looks for IDs and programme names, calls the backend functions by keyword rules,
+calculates refunds from the brackets in the refund policy, and otherwise returns the best-matching sentences of the policy. It is used
+automatically when no API key is set, and as a fallback when the model service fails (`run.py` and the web page do this). Force it with
+`ATLAS_CONTEXT=offline`. It is less flexible than the language model, but it is instant and needs nothing.
+
+```bash
+python eval_offline.py                      # evaluates it on both question sets, no key needed
+```
+
 ## How it works
 
 ```
@@ -32,6 +43,7 @@ question -> hybrid retrieval (retrieval.py) -> top excerpts + question -> LLM ag
 |---|---|
 | `run.py` | Command line and output file (as in the starter) |
 | `agent.py` | The agent: prompt, tools, search tool, safety guard, source validation |
+| `offline.py`, `eval_offline.py` | Keyword-only mode and its evaluation (no key) |
 | `retrieval.py` | Chunking, BM25 + character n-gram ranking, rank fusion, span merging, match strength |
 | `tools_stub.py` | Mock backend (the examiner uses their own copy; nothing here depends on edits to it) |
 | `docs/` | The 14 policy files |

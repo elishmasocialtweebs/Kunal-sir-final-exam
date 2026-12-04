@@ -623,15 +623,38 @@ def _client(client):
     return client
 
 
-def answer_query(query, client=None, docs=None, mode=None, deadline_s=None):
-    """deadline_s: stop and return a 'busy' answer instead of waiting longer than this many seconds (None = no limit)."""
+def _offline_answer(query, docs, index):
+    """The keyword-only answer (offline.py); also records what it saw for eval.py."""
+    import offline
+    res = offline.answer(query, docs, index)
+    trace = res.pop("_trace", {})
+    LAST_TRACE.clear()
+    LAST_TRACE.update(trace)
+    return res
+
+
+def answer_query(query, client=None, docs=None, mode=None, deadline_s=None, fallback=False):
+    """mode: "rag" (default), "full" (all documents in the prompt) or "offline" (keyword mode, no language model).
+    With no API key at all the keyword mode is used automatically. deadline_s: stop and return a 'busy' answer instead of
+    waiting longer than this many seconds (None = no limit). fallback=True: if the language model fails, answer in keyword mode."""
     mode = mode or CONTEXT_MODE
     if docs is None:
-        docs, index = _corpus(mode)
+        docs, index = _corpus("rag" if mode == "offline" else mode)
+        full_index = _STATE["index"]
     else:
-        index = retrieval.Index(docs) if mode == "rag" else None
+        full_index = retrieval.Index(docs)
+        index = full_index if mode == "rag" else None
+    if mode == "offline" or (client is None and not provider_config()):
+        return _offline_answer(query, docs, full_index)
     deadline = (time.perf_counter() + deadline_s) if deadline_s is not None else None
-    return run_agent(_client(client), str(query), docs, build_system(docs, rag=index is not None), index, deadline)
+    try:
+        return run_agent(_client(client), str(query), docs, build_system(docs, rag=index is not None), index, deadline)
+    except Exception as e:
+        if not fallback:
+            raise
+        res = _offline_answer(query, docs, full_index)
+        res["confidence_or_reasoning"] += f" (The language model was unavailable: {type(e).__name__}.)"
+        return res
 
 
 def measure_ttft(query, client=None, mode=None):

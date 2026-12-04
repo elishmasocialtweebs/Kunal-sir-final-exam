@@ -45,7 +45,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"error": f"question must be 1 to {MAX_QUERY} characters"})
         try:
             with LOCK:
-                result = agent.answer_query(query, deadline_s=ANSWER_DEADLINE_S)
+                result = agent.answer_query(query, deadline_s=ANSWER_DEADLINE_S, fallback=True)
                 tm = agent.LAST_TRACE.get("timing", {})  # read inside the lock: it belongs to this question
             result = {**result, "timing": {"total_s": float(tm.get("total_s", 0.0)), "llm_calls": int(tm.get("llm_calls", 0))}}
         except Exception as e:  # never leak internals or keys to the browser
@@ -66,12 +66,13 @@ def main():
     ap.add_argument("--port", type=int, default=8000)
     args = ap.parse_args()
     if not agent.provider_config():
-        raise SystemExit("Set an API key in this terminal first, for example: export GROQ_API_KEY=...  (or ANTHROPIC_API_KEY / OPENAI_API_KEY)")
-    print("Checking which model is available...")
-    try:
-        agent.warm_up(agent._client(None))
-    except Exception as e:  # keep starting: the page then shows the real error per question
-        print("Could not check the model service:", agent.describe_error(e)[:200])
+        print("No API key found: running in keyword-only mode (no language model). Set GROQ_API_KEY, GEMINI_API_KEY, ANTHROPIC_API_KEY or OPENAI_API_KEY for the full assistant.")
+    else:
+        print("Checking which model is available...")
+        try:
+            agent.warm_up(agent._client(None))
+        except Exception as e:  # keep starting: questions then fall back to keyword mode
+            print("Could not check the model service:", agent.describe_error(e)[:200])
     srv = make_server(args.port)
     print(f"Helpdesk running at http://127.0.0.1:{args.port}   (Ctrl+C to stop)")
     try:

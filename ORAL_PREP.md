@@ -73,6 +73,10 @@ adds up. My final answer is not streamed, so the user waits for all of it. I mea
 The model sometimes produces a malformed tool call. At temperature 0 the same request gives the same broken output, so retrying changes
 nothing. A little randomness lets it produce a valid call. If a model keeps failing, the code switches to another available model.
 
+**15b. What happens if the model service is down or you have no key?**
+The program falls back to a keyword-only mode (`offline.py`): rules pick the backend function, the refund is calculated from the policy
+brackets, and policy questions get the best-matching sentences. It is instant and always grounded, but less flexible than the language model.
+
 **16. What are the limitations?**
 My test questions were written by me, so the numbers are optimistic. The thesaurus is small and hand-made. Groq's free tier is slow and rate
 limited. An open model follows tool instructions less reliably. The withdraw guard uses keyword patterns. Exact-match scoring penalises a

@@ -162,7 +162,7 @@ function answer(b, data) {
   b.replaceChildren(el("p", "txt", data.answer));
   const meta = el("div", "meta");
   meta.appendChild(el("span", "tag", label(data.source || "none")));
-  if (data.timing) meta.appendChild(el("span", "mono", `${data.timing.total_s.toFixed(1)} s · ${data.timing.llm_calls} model call${data.timing.llm_calls === 1 ? "" : "s"}`));
+  if (data.timing) meta.appendChild(el("span", "mono", (data.timing.llm_calls === 0 ? `${data.timing.total_s.toFixed(2)} s · keyword mode` : `${data.timing.total_s.toFixed(1)} s · ${data.timing.llm_calls} model call${data.timing.llm_calls === 1 ? "" : "s"}`)));
   const more = el("button", "link", "Details"); more.type = "button";
   const d = el("div", "detail"); d.hidden = true;
   const s1 = el("div"); s1.append(el("b", "", "Source: "), document.createTextNode(data.source || "none")); d.appendChild(s1);

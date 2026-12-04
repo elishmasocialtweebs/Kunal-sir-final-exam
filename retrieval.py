@@ -42,6 +42,7 @@ SYNONYMS = {
     "diploma": ["lateral"], "bank": ["loan"], "loan": ["education"],
     "late": ["late fee"], "penalty": ["late fee"], "fine": ["late fee"],
     "step": ["process"],
+    "ac": ["air conditioned"],
     "slot": ["counselling"], "appointment": ["counselling"], "session": ["counselling"],
 }
 
@@ -64,6 +65,8 @@ def stem(w):
             w = w[:-1]
         if len(w) > 4 and w.endswith("e"):
             w = w[:-1]
+    elif len(w) == 4 and w.endswith("s") and not w.endswith("ss"):
+        w = w[:-1]  # short plurals too: fees -> fee, days -> day
     return w
 
 

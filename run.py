@@ -6,7 +6,7 @@ import argparse, json
 
 def answer_query(query: str) -> dict:
     from agent import answer_query as agent_answer
-    return agent_answer(query)
+    return agent_answer(query, fallback=True)  # if the model service fails, answer in keyword mode instead of an error
 
 
 def main():
