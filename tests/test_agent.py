@@ -308,6 +308,21 @@ class Retries(Base):
         r, fake = ask("q", [NotFound("The model `x` does not exist"), [submit("ok")]])
         self.assertNotEqual(fake.used[0], fake.used[1])
 
+    def test_a_rate_limited_question_gives_up_politely_at_the_deadline(self):
+        class Limited(Exception):
+            status_code = 429
+        fake = Fake([Limited("rate limit")] * 10)
+        r = agent.answer_query("What is the yearly tuition for BBA?", client=fake, docs=DOCS, deadline_s=0)
+        self.assertEqual(r["source"], "none")
+        self.assertIn("busy", r["answer"])
+        self.assertEqual(set(r), {"query", "answer", "source", "confidence_or_reasoning"})
+
+    def test_client_timeouts_are_retried(self):
+        class APITimeoutError(Exception):
+            pass
+        r, _ = ask("q", [APITimeoutError("Request timed out."), [submit("ok")]])
+        self.assertEqual(r["answer"], "ok")
+
     def test_real_errors_are_not_swallowed(self):
         class Bad(Exception):
             status_code = 401

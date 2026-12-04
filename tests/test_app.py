@@ -19,7 +19,7 @@ class AppTests(unittest.TestCase):
 
     def setUp(self):
         self._orig = agent.answer_query
-        agent.answer_query = lambda q: {"query": q, "answer": f"echo: {q}", "source": "document: fee_structure.txt",
+        agent.answer_query = lambda q, **kw: {"query": q, "answer": f"echo: {q}", "source": "document: fee_structure.txt",
                                         "confidence_or_reasoning": "stub"}
 
     def tearDown(self):
@@ -51,7 +51,7 @@ class AppTests(unittest.TestCase):
         self.assertEqual(self.post(None, raw=b"not json")[0], 400)
 
     def test_agent_failure_is_hidden_from_the_browser(self):
-        def boom(q): raise RuntimeError("secret detail gsk_abc")
+        def boom(q, **kw): raise RuntimeError("secret detail gsk_abc")
         agent.answer_query = boom
         code, body = self.post({"query": "hi"})
         self.assertEqual(code, 500)

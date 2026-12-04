@@ -179,14 +179,17 @@ async function ask(text) {
   const me = el("div", "row me"), mb = el("div", "bub");
   mb.append(el("p", "txt", text), el("span", "stamp mono", now())); me.appendChild(mb); log.appendChild(me);
   const slot = botRow(); const dots = el("span", "dots"); dots.setAttribute("aria-label", "Looking that up"); dots.append(el("i"), el("i"), el("i")); slot.appendChild(dots);
+  const wait = el("span", "stamp mono", ""); slot.appendChild(wait);
+  const t0 = Date.now(), tick = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); wait.textContent = s >= 5 ? `Still working... ${s} s` : ""; }, 1000);
+  const ctl = new AbortController(), giveUp = setTimeout(() => ctl.abort(), 100000);
   input.value = ""; toBottom();
   try {
-    const res = await fetch("/ask", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ query: text }) });
+    const res = await fetch("/ask", { method:"POST", signal: ctl.signal, headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ query: text }) });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Something went wrong");
     answer(slot, data);
-  } catch (err) { say(slot, err.message || "Something went wrong", true); }
-  finally { busy = false; go.disabled = !input.value.trim(); toBottom(); input.focus({ preventScroll:true }); }
+  } catch (err) { say(slot, err.name === "AbortError" ? "This is taking too long. The model service may be busy. Please try again in a minute." : (err.message || "Something went wrong"), true); }
+  finally { clearInterval(tick); clearTimeout(giveUp); busy = false; go.disabled = !input.value.trim(); toBottom(); input.focus({ preventScroll:true }); }
 }
 
 CATS.forEach(c => {

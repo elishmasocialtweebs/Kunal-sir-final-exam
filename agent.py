@@ -300,7 +300,7 @@ def _args(call):
         return {}
 
 
-def chat(client, **kw):
+def chat(client, _deadline=None, **kw):
     """One model call, made robust:
     - rate limits (429) and server errors are retried after a wait;
     - a malformed tool call (open models emit one now and then) is retried at a higher temperature, because the same request at
@@ -308,6 +308,8 @@ def chat(client, **kw):
       and the next available model is used."""
     malformed_in_a_row = 0
     for attempt in range(RETRIES + 1):
+        if _deadline is not None and time.perf_counter() >= _deadline:
+            raise TimeoutError("deadline reached before the model service answered")
         try:
             return client.chat.completions.create(**kw)
         except Exception as e:
@@ -325,11 +327,14 @@ def chat(client, **kw):
             elif malformed:
                 kw["temperature"] = MALFORMED_TEMPS[malformed_in_a_row]
                 malformed_in_a_row += 1
-            elif not (status in (429, 500, 502, 503, 504) or "Connection" in type(e).__name__):
+            elif not (status in (429, 500, 502, 503, 504) or "Connection" in type(e).__name__ or "Timeout" in type(e).__name__):
                 raise
             if attempt == RETRIES:
                 raise
-            time.sleep(0.5 if malformed else min(BACKOFF * 2 ** attempt, 30))
+            wait = 0.5 if malformed else min(BACKOFF * 2 ** attempt, 30)
+            if _deadline is not None and time.perf_counter() + wait >= _deadline:
+                raise TimeoutError("deadline reached while waiting for the model service (rate limited or slow)") from e
+            time.sleep(wait)
 
 
 def _start(query, docs, index):
@@ -349,7 +354,7 @@ def _start(query, docs, index):
     return tools, seen, contexts, user_text
 
 
-def run_agent(client, query, docs, system, index=None):
+def run_agent(client, query, docs, system, index=None, deadline=None):
     use_rag = index is not None
     t0 = time.perf_counter()
     tools, seen, contexts, user_text = _start(query, docs, index)
@@ -369,7 +374,13 @@ def run_agent(client, query, docs, system, index=None):
 
     for _ in range(MAX_TURNS):
         t1 = time.perf_counter()
-        resp = chat(client, model=model_for(client), temperature=0, max_tokens=1200, tools=tools, tool_choice="auto", messages=messages)
+        try:
+            resp = chat(client, _deadline=deadline, model=model_for(client), temperature=0, max_tokens=1200, tools=tools, tool_choice="auto", messages=messages)
+        except TimeoutError as e:
+            trace()
+            return {"query": query, "source": "none",
+                    "answer": "The assistant is busy right now because the model service is slow or rate limited. Please try again in a minute.",
+                    "confidence_or_reasoning": f"Stopped without an answer: {e}."}
         dt = time.perf_counter() - t1
         tm["llm_s"] += dt
         tm["llm_calls"] += 1
@@ -447,13 +458,15 @@ def _client(client):
     return client
 
 
-def answer_query(query, client=None, docs=None, mode=None):
+def answer_query(query, client=None, docs=None, mode=None, deadline_s=None):
+    """deadline_s: stop and return a 'busy' answer instead of waiting longer than this many seconds (None = no limit)."""
     mode = mode or CONTEXT_MODE
     if docs is None:
         docs, index = _corpus(mode)
     else:
         index = retrieval.Index(docs) if mode == "rag" else None
-    return run_agent(_client(client), str(query), docs, build_system(docs, rag=index is not None), index)
+    deadline = (time.perf_counter() + deadline_s) if deadline_s is not None else None
+    return run_agent(_client(client), str(query), docs, build_system(docs, rag=index is not None), index, deadline)
 
 
 def measure_ttft(query, client=None, mode=None):

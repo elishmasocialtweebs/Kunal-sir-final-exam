@@ -10,6 +10,7 @@ import agent
 PAGE = (Path(__file__).resolve().parent / "static" / "index.html")
 LOCK = threading.Lock()  # tools_stub keeps its state in memory, so answer one question at a time
 MAX_BODY, MAX_QUERY = 10_000, 500
+ANSWER_DEADLINE_S = float(os.environ.get("ATLAS_APP_DEADLINE", "75"))  # never leave the page waiting longer than this
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -44,7 +45,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"error": f"question must be 1 to {MAX_QUERY} characters"})
         try:
             with LOCK:
-                result = agent.answer_query(query)
+                result = agent.answer_query(query, deadline_s=ANSWER_DEADLINE_S)
                 tm = agent.LAST_TRACE.get("timing", {})  # read inside the lock: it belongs to this question
             result = {**result, "timing": {"total_s": float(tm.get("total_s", 0.0)), "llm_calls": int(tm.get("llm_calls", 0))}}
         except Exception as e:  # never leak internals or keys to the browser
