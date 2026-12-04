@@ -1,0 +1,262 @@
+"""Atlas Admissions & Fee Helpdesk agent.
+
+Design: a tool-calling LLM agent. All 14 policy documents are placed in the system prompt (they are short, so no
+vector search is needed and nothing can be missed by retrieval). The backend functions in tools_stub.py are offered
+as tools, plus a safe calculator and a final `submit_answer` tool that forces the structured output.
+
+The `source` field is NOT taken on trust from the model: it is built in code from the documents that really exist
+and the backend tools that were really executed.
+"""
+import ast
+import json
+import os
+import re
+from pathlib import Path
+
+import tools_stub
+
+HERE = Path(__file__).resolve().parent
+DOCS_DIR = HERE / "docs"
+MODEL = os.environ.get("ATLAS_MODEL", "claude-sonnet-5-5")
+MAX_TURNS = 8
+
+BACKEND_TOOLS = ["check_application_status", "check_fee_refund_status", "check_seat_availability",
+                 "withdraw_application", "raise_ticket", "get_ticket_status"]
+
+_STR = {"type": "string"}
+TOOL_DEFS = [
+    {"name": "check_application_status",
+     "description": "Live status of ONE application by ID (e.g. APP1002): status, programme, offer days left, fee paid, days to classes, pending documents. Use only when the student gave an application ID.",
+     "input_schema": {"type": "object", "properties": {"application_id": _STR}, "required": ["application_id"]}},
+    {"name": "check_fee_refund_status",
+     "description": "Live status of a fee refund for ONE application ID. Use for 'where is my refund' questions, not for 'how much refund would I get' policy questions.",
+     "input_schema": {"type": "object", "properties": {"application_id": _STR}, "required": ["application_id"]}},
+    {"name": "check_seat_availability",
+     "description": "Live seats and waitlist for a programme (e.g. BCA, MBA, BBA, B.Tech CSE, B.Tech AI & Data Science).",
+     "input_schema": {"type": "object", "properties": {"program": _STR}, "required": ["program"]}},
+    {"name": "withdraw_application",
+     "description": "ACTION that changes data: withdraws an application. Call ONLY when the student clearly asks to withdraw now and gave the application ID. Never for hypothetical questions or when told not to withdraw.",
+     "input_schema": {"type": "object", "properties": {"application_id": _STR, "reason": _STR}, "required": ["application_id"]}},
+    {"name": "raise_ticket",
+     "description": "ACTION that creates a helpdesk ticket. Use when the student asks to raise/log a ticket or complaint, or has a complex issue the documents cannot solve.",
+     "input_schema": {"type": "object", "properties": {"category": _STR, "description": _STR, "application_id": _STR}, "required": ["category", "description"]}},
+    {"name": "get_ticket_status",
+     "description": "Live status of a helpdesk ticket by ID (e.g. TKT-5002).",
+     "input_schema": {"type": "object", "properties": {"ticket_id": _STR}, "required": ["ticket_id"]}},
+    {"name": "calculate",
+     "description": "Exact arithmetic. Use it for every sum, percentage or refund calculation. Supports numbers, + - * / and brackets, e.g. 25000*100/100-5000.",
+     "input_schema": {"type": "object", "properties": {"expression": _STR}, "required": ["expression"]}},
+    {"name": "submit_answer",
+     "description": "FINAL step. Call exactly once when you have the answer (or need to ask the student a question).",
+     "input_schema": {"type": "object", "properties": {
+         "answer": {"type": "string", "description": "The reply to the student."},
+         "documents_used": {"type": "array", "items": _STR, "description": "File names of the policy documents whose content you relied on, e.g. fee_structure.txt. Empty if none."},
+         "tools_used": {"type": "array", "items": _STR, "description": "Names of backend tools whose results you relied on. Empty if none."},
+         "reasoning": {"type": "string", "description": "One or two sentences: how the answer was derived."}},
+         "required": ["answer", "documents_used", "tools_used", "reasoning"]}},
+]
+
+SYSTEM_RULES = """You are the Admissions & Fee Helpdesk Assistant of Atlas SkillTech University.
+
+SOURCES OF TRUTH: only (1) the policy documents below and (2) results returned by your tools. Never use outside knowledge and never state a fee, date, rule, name or number that is not in them.
+
+HOW TO DECIDE
+- Static policy (eligibility, fees, deadlines, scholarships, refund rules, hostel, loans, support hours...): answer from the documents. Do not call tools.
+- Live data about a specific application, ticket, refund or programme seats: call the matching tool.
+- Mixed: call the tool first, then apply the policy documents to the values the tool returned (for example days_to_classes picks the refund bracket).
+- Use the calculate tool for every calculation. Refund = refund percentage x fee paid - Rs 5,000 processing charge (see refund policy). If no fee was paid, say there is nothing to refund.
+
+NEVER GUESS
+- If a tool needs an application ID, ticket ID or programme and the student did not give it, do NOT call a tool and do NOT invent one: ask a short clarifying question. Same for any vague question such as "What is the status?" (ask what they mean and for the ID).
+- If the question can be answered only partly (for example a scholarship question with income but no 12th percentage), answer what the documents allow and say exactly what is missing. State any assumption explicitly.
+- If the answer is not in the documents or tool results (cafeteria menu, exchange programmes, anything unrelated), say the information is not available in the documents or tools and suggest the helpline/email from the support-hours document.
+- If a tool says an ID or programme was not found, report that; do not guess another one.
+
+ACTIONS
+- withdraw_application changes data. Use it only if the student clearly asks to withdraw now and gives the ID. If they ask "how much refund if I withdraw" or say "do not withdraw yet", only look up their facts and explain; do not withdraw.
+- After an action, report exactly what the tool returned.
+
+STYLE: short, plain, 1 to 4 sentences. Copy names, numbers and statuses exactly from the sources. Use "Rs" amounts as written in the documents.
+
+FINISH by calling submit_answer once. List in documents_used the policy file names you relied on and in tools_used the tool names whose results you relied on. When you used both a document and a tool, list both. If you are only asking a question or have no valid answer, leave both lists empty."""
+
+
+def load_docs(docs_dir=DOCS_DIR):
+    docs = {p.name: p.read_text(encoding="utf-8").strip() for p in sorted(Path(docs_dir).glob("*.txt"))}
+    if not docs:
+        raise FileNotFoundError(f"No policy documents (*.txt) found in {docs_dir}")
+    return docs
+
+
+def build_system(docs):
+    body = "\n\n".join(f"=== DOCUMENT: {name} ===\n{text}" for name, text in docs.items())
+    return f"{SYSTEM_RULES}\n\nPOLICY DOCUMENTS\n\n{body}"
+
+
+# ---------- safe calculator ----------
+def calculate(expression):
+    expr = re.sub(r"(?<=\d),(?=\d{3})", "", str(expression))
+
+    def ev(n):
+        if isinstance(n, ast.Expression):
+            return ev(n.body)
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)) and not isinstance(n.value, bool):
+            return n.value
+        if isinstance(n, ast.BinOp):
+            a, b = ev(n.left), ev(n.right)
+            if isinstance(n.op, ast.Add): return a + b
+            if isinstance(n.op, ast.Sub): return a - b
+            if isinstance(n.op, ast.Mult): return a * b
+            if isinstance(n.op, ast.Div): return a / b
+        if isinstance(n, ast.UnaryOp):
+            if isinstance(n.op, ast.USub): return -ev(n.operand)
+            if isinstance(n.op, ast.UAdd): return ev(n.operand)
+        raise ValueError("only numbers and + - * / ( ) are allowed")
+
+    try:
+        val = ev(ast.parse(expr, mode="eval"))
+    except ZeroDivisionError:
+        return {"error": "division by zero"}
+    except (ValueError, SyntaxError) as e:
+        return {"error": f"cannot calculate: {e}"}
+    if isinstance(val, float):
+        val = int(val) if val == int(val) else round(val, 2)
+    return {"expression": str(expression), "result": val}
+
+
+# ---------- guard for the one destructive action ----------
+_WITHDRAW = re.compile(r"\b(withdraw|withdrawal|cancel)", re.I)
+_NEGATED = re.compile(r"\b(do not|don't|dont|not yet|never|no need to|without)\b[^.?!]{0,30}\b(withdraw|cancel)", re.I)
+_HYPOTHETICAL = re.compile(r"\bif i (?:were to |was to |would )?(?:withdraw|cancel)\b|\bwhat (?:if|happens if) i (?:withdraw|cancel)\b", re.I)
+
+
+def guard_withdraw(query, args):
+    """Return a reason to block withdraw_application, or None if the student really asked for it."""
+    aid = str(args.get("application_id", "")).strip()
+    if not aid or aid.upper() not in query.upper():
+        return "the student did not give this application ID"
+    if not _WITHDRAW.search(query):
+        return "the student did not ask to withdraw"
+    if _NEGATED.search(query) or _HYPOTHETICAL.search(query):
+        return "the student asked a hypothetical question or said not to withdraw"
+    return None
+
+
+class Call:
+    def __init__(self, name, args, result, executed):
+        self.name, self.args, self.result, self.executed = name, args, result, executed
+
+
+def execute_tool(name, args, query, calls):
+    if name == "calculate":
+        result, executed = calculate(args.get("expression", "")), True
+    elif name not in BACKEND_TOOLS or not hasattr(tools_stub, name):
+        result, executed = {"error": f"unknown tool {name}"}, False
+    elif name == "withdraw_application" and guard_withdraw(query, args):
+        result = {"success": False, "blocked": True,
+                  "message": f"NOT EXECUTED: {guard_withdraw(query, args)}. Do not withdraw; explain using policy instead."}
+        executed = False
+    else:
+        try:
+            result, executed = getattr(tools_stub, name)(**args), True
+        except Exception as e:  # bad arguments or a backend error must not crash the run
+            result, executed = {"error": f"{type(e).__name__}: {e}"}, False
+    calls.append(Call(name, args, result, executed))
+    return result
+
+
+# ---------- output ----------
+def _doc_name(d, available):
+    base = os.path.basename(str(d).strip())
+    for cand in (base, base + ".txt"):
+        if cand in available:
+            return cand
+    return None
+
+
+def build_source(docs_used, tools_used, calls, available_docs):
+    docs = []
+    for d in docs_used or []:
+        n = _doc_name(d, available_docs)
+        if n and n not in docs:
+            docs.append(n)
+    ran = {c.name for c in calls if c.executed and c.name in BACKEND_TOOLS}
+    tools = []
+    for t in tools_used or []:
+        if t in ran and t not in tools:
+            tools.append(t)
+    parts = [f"document: {d}" for d in docs] + [f"tool: {t}" for t in tools]
+    return " + ".join(parts) if parts else "none"
+
+
+def finalize(query, payload, calls, docs):
+    answer = str(payload.get("answer", "")).strip() or "I could not produce an answer for this question."
+    reasoning = str(payload.get("reasoning", "")).strip()
+    blocked = [c for c in calls if c.name == "withdraw_application" and not c.executed]
+    if blocked:
+        reasoning = (reasoning + " " if reasoning else "") + "(Safety guard blocked withdraw_application: the student did not clearly ask to withdraw.)"
+    return {"query": query, "answer": answer,
+            "source": build_source(payload.get("documents_used"), payload.get("tools_used"), calls, docs),
+            "confidence_or_reasoning": reasoning}
+
+
+def run_agent(client, query, docs, system):
+    tool_defs = [t for t in TOOL_DEFS if t["name"] in ("calculate", "submit_answer") or hasattr(tools_stub, t["name"])]
+    messages = [{"role": "user", "content": query}]
+    calls, nudged = [], False
+    for _ in range(MAX_TURNS):
+        resp = client.messages.create(
+            model=MODEL, max_tokens=1500,
+            system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+            tools=tool_defs, messages=messages)
+        messages.append({"role": "assistant", "content": resp.content})
+        uses = [b for b in resp.content if b.type == "tool_use"]
+        if not uses:
+            if nudged:
+                break
+            nudged = True
+            messages.append({"role": "user", "content": "Please finish by calling submit_answer with your final answer."})
+            continue
+        final, others, results = None, 0, []
+        for b in uses:
+            if b.name == "submit_answer":
+                final = b.input
+                continue
+            others += 1
+            out = execute_tool(b.name, dict(b.input), query, calls)
+            results.append({"type": "tool_result", "tool_use_id": b.id, "content": json.dumps(out, ensure_ascii=False)})
+        if final is not None and others == 0:
+            return finalize(query, final, calls, docs)
+        for b in uses:
+            if b.name == "submit_answer":
+                note = "Not recorded yet: tool results arrived in the same turn. Read them, then call submit_answer again." if others else "Recorded."
+                results.append({"type": "tool_result", "tool_use_id": b.id, "content": note})
+        messages.append({"role": "user", "content": results})
+    return {"query": query, "answer": "I could not complete this request. Please contact the admissions helpline.",
+            "source": "none", "confidence_or_reasoning": "The assistant did not reach a final answer within the step limit."}
+
+
+# ---------- entry point ----------
+_STATE = {}
+
+
+def make_client():
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        raise RuntimeError("ANTHROPIC_API_KEY is not set in the environment")
+    import anthropic
+    return anthropic.Anthropic()
+
+
+def answer_query(query, client=None, docs=None):
+    if docs is None:
+        if "docs" not in _STATE:
+            _STATE["docs"] = load_docs()
+            _STATE["system"] = build_system(_STATE["docs"])
+        docs, system = _STATE["docs"], _STATE["system"]
+    else:
+        system = build_system(docs)
+    if client is None:
+        if "client" not in _STATE:
+            _STATE["client"] = make_client()
+        client = _STATE["client"]
+    return run_agent(client, str(query), docs, system)

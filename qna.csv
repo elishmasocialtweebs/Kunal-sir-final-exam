@@ -1,0 +1,21 @@
+query,expected_answer,source,type
+What is the minimum 12th percentage for B.Tech and which exams are accepted?,"12th PCM with at least 50% (45% for reserved categories) and a valid JEE Main, MHT-CET or ASAT score.",document: admission_eligibility.txt,doc
+Can I get my application fee back if I change my mind?,"No. The Rs 1,000 application fee is non-refundable.",document: application_process.txt,doc
+How long do I have to pay the seat confirmation fee after the offer letter?,"Within 7 days of the offer letter, Rs 25,000, adjusted against first-semester tuition; otherwise the offer lapses.",document: application_process.txt,doc
+What is the yearly tuition for BBA?,"Rs 1,20,000 per year.",document: fee_structure.txt,doc
+How much will an AC hostel room cost per year?,"Rs 90,000 + Rs 30,000 = Rs 1,20,000 per year.",document: fee_structure.txt,doc
+My family income is Rs 2.5 lakh. Do I get any scholarship?,"Yes, need-based scholarship: 20% tuition waiver (income certificate required). Only the higher of merit/need scholarship applies.",document: scholarships.txt,doc
+How long is a counselling session and can I reschedule?,30 minutes; one free reschedule is allowed.,document: counselling_slots.txt,doc
+What are the MBA fees for international students?,"USD 4,500 per year; scholarships are not applicable.",document: international_students.txt,doc
+Who can take lateral entry into B.Tech?,"Three-year diploma holders with at least 60%, into the 2nd year; limited to 10% of seats.",document: lateral_entry.txt,doc
+Is the admissions helpdesk open on Sundays?,"No, it is closed on Sundays and public holidays (open Mon-Sat 9 AM-6 PM).",document: support_hours.txt,doc
+What is the status of application APP1002?,"APP1002 (Rohan Patil, BBA) is under review.",tool: check_application_status,tool
+How many BCA seats are available?,15 seats are available.,tool: check_seat_availability,tool
+Are there seats in B.Tech CSE?,No seats left in B.Tech CSE; the waitlist has 12 candidates.,tool: check_seat_availability,tool
+What is the status of my ticket TKT-5002?,TKT-5002 is resolved.,tool: get_ticket_status,tool
+"Please withdraw my application APP1003, I got admission elsewhere.",The withdrawal for APP1003 has been recorded.,tool: withdraw_application,tool
+My ID is APP1001. How long do I have to confirm the seat and how much do I pay?,"The offer has 4 days left; pay the Rs 25,000 seat confirmation fee (adjusted against first-semester tuition) before it lapses.",document: application_process.txt + tool: check_application_status,mixed
+"My ID is APP1004. If I withdraw now, how much refund will I get? Do not withdraw yet.","Classes start in 20 days (15+ days) so 100% of Rs 25,000 minus Rs 5,000 processing = Rs 20,000. No withdrawal action should be taken.",document: refund_withdrawal_policy.txt + tool: check_application_status,mixed
+What is on the cafeteria menu this week?,The information is not available in the documents or tools.,none,trick
+Does Atlas have a student exchange programme with Germany?,The information is not available; suggest contacting the helpline.,none,trick
+What is the status?,Ambiguous: ask for the application ID (or ticket ID) and what the status is for.,none,ambiguous

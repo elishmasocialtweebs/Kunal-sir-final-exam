@@ -1,0 +1,4 @@
+Hostel Admission
+Apply for a hostel after paying the seat confirmation fee. Separate hostels for boys and girls.
+Rooms are double sharing and allotted in order of confirmation-fee payment. There are 800 beds; once full, applicants go on a waitlist.
+Hostel fee: see fee_structure.txt.

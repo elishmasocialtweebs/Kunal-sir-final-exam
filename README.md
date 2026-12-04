@@ -1,0 +1,37 @@
+# Smart Admissions & Fee Helpdesk Assistant (Atlas SkillTech University)
+
+A tool-calling LLM agent that answers admissions and fee questions from the policy documents and the backend
+functions in `tools_stub.py`, and returns the required JSON for every query.
+
+## Run
+
+```bash
+pip install -r requirements.txt
+export ANTHROPIC_API_KEY=...        # set in your own terminal, never in the code
+python run.py --queries queries.json --out results.json
+```
+
+`queries.json` is a JSON list of question strings. `results.json` gets one object per query, in the same order:
+`query`, `answer`, `source`, `confidence_or_reasoning`.
+
+Optional: `ATLAS_MODEL` selects another Claude model (default `claude-sonnet-5-5`).
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `run.py` | Command line and output file (as in the starter) |
+| `agent.py` | The agent: prompt, tools, safety guard, source building |
+| `tools_stub.py` | Mock backend (the examiner uses their own copy; nothing here depends on edits to it) |
+| `docs/` | The 14 policy files |
+| `qna.csv` | Practice questions with expected answers |
+| `eval.py` | Evaluation: source routing accuracy + LLM judge (`python eval.py`) |
+| `tests/test_agent.py` | Offline tests with a scripted fake model (no API key needed) |
+| `WRITEUP.md` | Architecture, hallucination and ambiguity handling, limitations |
+
+## Test
+
+```bash
+python -m unittest discover -s tests -v     # offline, no key needed
+python eval.py                              # needs the API key; writes EVAL.md
+```

@@ -1,0 +1,4 @@
+Application Deadlines
+Round 1 closes on 30 June. Round 2 closes on 31 July. Round 3 (spot admission) closes on 20 August.
+Classes commence on the first Monday of August.
+After Round 3, seats are filled first-come-first-served until the programme is full. Late admissions after classes begin follow the "after classes begin" refund rule in refund_withdrawal_policy.txt.
