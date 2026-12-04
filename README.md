@@ -56,7 +56,7 @@ question -> hybrid retrieval (retrieval.py) -> top excerpts + question -> LLM ag
 | `eval.py` | End-to-end evaluation (needs the key); writes `EVAL.md` |
 | `tests/` | Offline tests with a scripted fake model (no API key needed) |
 | `app.py`, `static/index.html` | Optional web front end |
-| `WRITEUP.md` | **The one-page write-up** the brief asks for: architecture and why, hallucination and ambiguity, evaluation, limitations |
+| `WRITEUP.md`, `WRITEUP.docx` | **The one-page write-up** (same text in Markdown and Word) the brief asks for: architecture and why, hallucination and ambiguity, evaluation, limitations |
 | `DESIGN_NOTES.md` | Longer design notes behind the write-up |
 | `ORAL_PREP.md` | Plain-language answers to likely oral-exam questions |
 
