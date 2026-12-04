@@ -58,7 +58,6 @@ question -> hybrid retrieval (retrieval.py) -> top excerpts + question -> LLM ag
 | `app.py`, `static/index.html` | Optional web front end |
 | `WRITEUP.md`, `WRITEUP.docx` | **The one-page write-up** (same text in Markdown and Word) the brief asks for: architecture and why, hallucination and ambiguity, evaluation, limitations |
 | `DESIGN_NOTES.md` | Longer design notes behind the write-up |
-| `ORAL_PREP.md` | Plain-language answers to likely oral-exam questions |
 
 ## Evaluate and test
 
