@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atlas Admissions Helpdesk</title>
+<style>
+  :root { --bg:#f4f7f8; --card:#fff; --ink:#14282b; --muted:#5b6e72; --line:#dbe4e6; --brand:#0f766e; --brand-d:#0b5953;
+          --doc:#1d4ed8; --doc-bg:#e6eeff; --tool:#15803d; --tool-bg:#e3f5e9; --mix:#7e22ce; --mix-bg:#f1e6fb; --none:#52606d; --none-bg:#e9edf1; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0e1a1c; --card:#152427; --ink:#e6f0f1; --muted:#93a8ac; --line:#26393c; --brand:#2dd4bf; --brand-d:#5eead4;
+            --doc:#93b4ff; --doc-bg:#1b2a4d; --tool:#86e0a3; --tool-bg:#173826; --mix:#d8b4fe; --mix-bg:#2f1f45; --none:#b4c0cb; --none-bg:#222f36; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  .wrap { max-width:760px; margin:0 auto; padding:24px max(16px, env(safe-area-inset-left)); }
+  header h1 { margin:0 0 4px; font-size:1.5rem; }
+  header p { margin:0 0 20px; color:var(--muted); }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 16px; }
+  .chip { border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:999px; padding:6px 12px; font-size:.85rem; cursor:pointer; }
+  .chip:hover { border-color:var(--brand); }
+  form { display:flex; gap:8px; margin-bottom:20px; }
+  input[type=text] { flex:1; min-width:0; padding:12px 14px; border:1px solid var(--line); border-radius:10px; background:var(--card); color:var(--ink); font-size:1rem; }
+  input[type=text]:focus { outline:2px solid var(--brand); border-color:transparent; }
+  button.send { padding:12px 18px; border:0; border-radius:10px; background:var(--brand); color:#fff; font-weight:600; font-size:1rem; cursor:pointer; }
+  @media (prefers-color-scheme: dark) { button.send { color:#06201d; } }
+  button.send:disabled { opacity:.6; cursor:wait; }
+  .turn { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:14px; }
+  .q { font-weight:600; margin:0 0 10px; overflow-wrap:anywhere; }
+  .a { margin:0 0 12px; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .badge { display:inline-block; font-size:.75rem; font-weight:700; letter-spacing:.03em; padding:3px 10px; border-radius:999px; }
+  .b-doc { color:var(--doc); background:var(--doc-bg); } .b-tool { color:var(--tool); background:var(--tool-bg); }
+  .b-mix { color:var(--mix); background:var(--mix-bg); } .b-none { color:var(--none); background:var(--none-bg); }
+  .src { color:var(--muted); font-size:.8rem; margin-left:8px; overflow-wrap:anywhere; }
+  details { margin-top:10px; color:var(--muted); font-size:.85rem; } summary { cursor:pointer; }
+  .loading { color:var(--muted); } .err { color:#b42318; }
+  @media (prefers-color-scheme: dark) { .err { color:#ffb4a8; } }
+  footer { color:var(--muted); font-size:.8rem; margin-top:24px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Atlas SkillTech Admissions Helpdesk</h1>
+    <p>Ask about eligibility, fees, deadlines, scholarships, refunds, or check an application, seat or ticket.</p>
+  </header>
+
+  <div class="chips" id="chips"></div>
+
+  <form id="f">
+    <input type="text" id="q" maxlength="500" placeholder="Type your question..." autocomplete="off" required>
+    <button class="send" id="go" type="submit">Ask</button>
+  </form>
+
+  <div id="log"></div>
+  <footer>Answers come only from the university policy documents and the live helpdesk tools. All names and data are fictional.</footer>
+</div>
+
+<script>
+const EXAMPLES = [
+  "What is the yearly tuition for BBA?",
+  "How many BCA seats are available?",
+  "What is the status of application APP1002?",
+  "My ID is APP1004. If I withdraw now, how much refund will I get? Do not withdraw yet.",
+  "What is the status?",
+  "What is on the cafeteria menu this week?"
+];
+const $ = id => document.getElementById(id);
+const log = $("log"), input = $("q"), go = $("go");
+
+EXAMPLES.forEach(t => {
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "chip"; b.textContent = t;
+  b.onclick = () => { input.value = t; input.focus(); };
+  $("chips").appendChild(b);
+});
+
+function badge(source) {
+  const hasDoc = source.includes("document:"), hasTool = source.includes("tool:");
+  if (hasDoc && hasTool) return ["Policy + live data", "b-mix"];
+  if (hasDoc) return ["Policy document", "b-doc"];
+  if (hasTool) return ["Live data", "b-tool"];
+  return ["No source", "b-none"];
+}
+
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;   // textContent only: model output is never treated as HTML
+  return n;
+}
+
+$("f").addEventListener("submit", async e => {
+  e.preventDefault();
+  const query = input.value.trim();
+  if (!query) return;
+  const card = el("div", "turn");
+  card.appendChild(el("p", "q", query));
+  const body = el("p", "a loading", "Looking that up... (this can take a little while)");
+  card.appendChild(body);
+  log.prepend(card);
+  input.value = ""; go.disabled = true;
+  try {
+    const res = await fetch("/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query }) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Something went wrong");
+    body.className = "a"; body.textContent = data.answer;
+    const [label, cls] = badge(data.source || "none");
+    const row = el("div");
+    row.appendChild(el("span", "badge " + cls, label));
+    row.appendChild(el("span", "src", data.source));
+    card.appendChild(row);
+    if (data.confidence_or_reasoning) {
+      const d = el("details"); d.appendChild(el("summary", "", "How this was answered"));
+      d.appendChild(el("div", "", data.confidence_or_reasoning));
+      card.appendChild(d);
+    }
+  } catch (err) {
+    body.className = "a err"; body.textContent = err.message;
+  } finally {
+    go.disabled = false; input.focus();
+  }
+});
+</script>
+</body>
+</html>

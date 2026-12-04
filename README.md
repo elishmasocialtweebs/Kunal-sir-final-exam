@@ -26,9 +26,19 @@ Model: chosen automatically from the models your Groq account offers (prefers `o
 | `tools_stub.py` | Mock backend (the examiner uses their own copy; nothing here depends on edits to it) |
 | `docs/` | The 14 policy files |
 | `qna.csv` | Practice questions with expected answers |
+| `app.py`, `static/index.html` | Optional web front end |
 | `eval.py` | Evaluation: source routing accuracy + LLM judge (`python eval.py`) |
 | `tests/test_agent.py` | Offline tests with a scripted fake model (no API key needed) |
 | `WRITEUP.md` | Architecture, hallucination and ambiguity handling, limitations |
+
+## Front end (optional)
+
+```bash
+python app.py        # then open http://127.0.0.1:8000
+```
+
+A small web page that asks the same agent. It uses only the standard library, listens on this computer only, and the API key
+stays on the server side. Not needed for the exam command (`run.py`).
 
 ## Test
 
