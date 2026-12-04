@@ -175,6 +175,12 @@ class Retries(Base):
         self.assertEqual(fake.used[0], agent.PREFERRED_MODELS[0])
         self.assertEqual(fake.used[2], agent.PREFERRED_MODELS[1])
 
+    def test_parsing_failed_wording_is_also_recovered(self):
+        bad = RuntimeError("Error code: 400 - Parsing failed. The model generated output that could not be parsed. See 'failed_generation'")
+        r, fake = ask("q", [bad, bad, [submit("ok")]])
+        self.assertEqual(r["answer"], "ok")
+        self.assertNotEqual(fake.used[0], fake.used[2])
+
     def test_missing_model_switches_immediately(self):
         class NotFound(Exception):
             status_code = 404

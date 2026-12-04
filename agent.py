@@ -266,7 +266,8 @@ def chat(client, **kw):
         except Exception as e:
             status, text = getattr(e, "status_code", None), str(e)
             low = text.lower()
-            malformed = "tool_use_failed" in low or "tool call validation failed" in low
+            malformed = any(k in low for k in ("tool_use_failed", "tool call validation failed", "parsing failed",
+                                                "failed_generation", "could not be parsed"))
             missing_model = status == 404 and "model" in low
             if missing_model or (malformed and malformed_in_a_row >= 1):
                 if not MODEL:

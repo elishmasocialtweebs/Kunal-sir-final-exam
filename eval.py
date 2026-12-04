@@ -43,7 +43,10 @@ def main():
     client = agent.make_client()
     results, by_type = [], defaultdict(lambda: {"n": 0, "route": 0, "judge": 0})
     for row in rows:
-        got = agent.answer_query(row["query"], client=client)
+        try:
+            got = agent.answer_query(row["query"], client=client)
+        except Exception as ex:  # a failed question counts as a miss; the run carries on
+            got = {"answer": f"ERROR: {type(ex).__name__}: {str(ex)[:150]}", "source": "error", "confidence_or_reasoning": ""}
         route_ok = sources(got["source"]) == sources(row["source"])
         verdict = {"correct": None, "reason": "judge skipped"} if args.no_judge else judge(client, row, got)
         t = by_type[row["type"]]
