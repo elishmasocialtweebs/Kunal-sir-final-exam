@@ -247,16 +247,28 @@ class Retries(Base):
 
     def test_model_that_keeps_breaking_is_replaced(self):
         broken = RuntimeError("Tool call validation failed: attempted to call tool 'commentary' which was not in request.tools")
-        r, fake = ask("q", [broken, broken, [submit("ok")]])
+        r, fake = ask("q", [broken, broken, broken, broken, [submit("ok")]])
         self.assertEqual(r["answer"], "ok")
         self.assertEqual(fake.used[0], agent.PREFERRED_MODELS[0])
-        self.assertEqual(fake.used[2], agent.PREFERRED_MODELS[1])
+        self.assertEqual(fake.used[3], agent.PREFERRED_MODELS[0])  # still the same model after 3 retries
+        self.assertEqual(fake.used[4], agent.PREFERRED_MODELS[1])  # then the next one
 
     def test_parsing_failed_wording_is_also_recovered(self):
         bad = RuntimeError("Error code: 400 - Parsing failed. The model generated output that could not be parsed. See 'failed_generation'")
-        r, fake = ask("q", [bad, bad, [submit("ok")]])
+        r, fake = ask("q", [bad, bad, bad, bad, [submit("ok")]])
         self.assertEqual(r["answer"], "ok")
-        self.assertNotEqual(fake.used[0], fake.used[2])
+        self.assertNotEqual(fake.used[0], fake.used[4])
+
+    def test_a_malformed_call_is_retried_with_a_higher_temperature(self):
+        class Spy(Fake):
+            def create(self, **kw):
+                self.temps = getattr(self, "temps", []) + [kw.get("temperature")]
+                return super().create(**kw)
+        spy = Spy([RuntimeError("Error code: 400 - Failed to parse tool call arguments as JSON"), [submit("ok")]])
+        r = agent.answer_query("q", client=spy, docs=DOCS)
+        self.assertEqual(r["answer"], "ok")
+        self.assertEqual(spy.temps[0], 0)
+        self.assertGreater(spy.temps[1], 0)
 
     def test_missing_model_switches_immediately(self):
         class NotFound(Exception):

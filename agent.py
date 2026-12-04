@@ -28,7 +28,8 @@ MODEL = os.environ.get("ATLAS_MODEL", "")  # empty = choose automatically from w
 PREFERRED_MODELS = ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "meta-llama/llama-4-scout-17b-16e-instruct",
                     "openai/gpt-oss-20b", "qwen/qwen3.8-27b", "qwen/qwen3-32b", "llama-3.1-8b-instant"]
 BASE_URL = os.environ.get("LLM_BASE_URL", "https://api.groq.com/openai/v1")
-RETRIES, BACKOFF = 5, 2
+RETRIES, BACKOFF = 7, 2
+MALFORMED_TEMPS = [0.3, 0.6, 0.9]  # a retry at temperature 0 would repeat the same broken output
 MAX_TURNS = 8
 TOP_K = 4  # chunks retrieved per search
 SEARCH_METHOD = "hybrid"  # bm25 | ngram | hybrid | hybrid_doc (see eval_retrieval.py)
@@ -93,11 +94,11 @@ NEVER GUESS
 
 ACTIONS
 - withdraw_application changes data. Use it only if the student clearly asks to withdraw now and gives the ID. If they ask "how much refund if I withdraw" or say "do not withdraw yet", only look up their facts and explain; do not withdraw.
-- After an action, report exactly what the tool returned.
+- After an action, report only what the tool returned (and any refund or next step the tool result itself mentions). Do not add policy explanations the student did not ask for.
 
-STYLE: short, plain, 1 to 4 sentences. Copy names, numbers and statuses exactly from the sources. Use "Rs" amounts as written in the documents.
+STYLE: short, plain, 1 to 4 sentences, but COMPLETE: include every condition, exception and amount in the excerpts that directly bears on the question (for example what a fee is adjusted against, who a rule does not apply to, the deadline and what happens if it is missed). Do not add unrelated facts. Copy names, numbers and statuses exactly from the sources. Use "Rs" amounts as written in the documents.
 
-FINISH by calling submit_answer once. List in documents_used the policy file names you relied on (the names in the excerpt headers) and in tools_used the backend tool names whose results you relied on. When you used both, list both. If you are only asking a question or have no valid answer, leave both lists empty."""
+FINISH by calling submit_answer once. In documents_used list only the policy files whose content you actually stated in your answer, using the single most direct file (add a second file only if your answer needs a fact that appears only there); do not list a file just because it was in the excerpts. In tools_used list the backend tools whose results you relied on. When you used both a document and a tool, list both. If you are only asking a question or have no valid answer, leave both lists empty."""
 
 
 def load_docs(docs_dir=DOCS_DIR):
@@ -275,8 +276,9 @@ def _args(call):
 def chat(client, **kw):
     """One model call, made robust:
     - rate limits (429) and server errors are retried after a wait;
-    - a malformed tool call (some open models emit one now and then) is retried, and if the same model keeps doing it
-      (or does not exist for this account) it is marked bad and the next available model is used."""
+    - a malformed tool call (open models emit one now and then) is retried at a higher temperature, because the same request at
+      temperature 0 would produce the same broken output; if the model still fails (or does not exist for this account) it is marked bad
+      and the next available model is used."""
     malformed_in_a_row = 0
     for attempt in range(RETRIES + 1):
         try:
@@ -284,21 +286,23 @@ def chat(client, **kw):
         except Exception as e:
             status, text = getattr(e, "status_code", None), str(e)
             low = text.lower()
-            malformed = any(k in low for k in ("tool_use_failed", "tool call validation failed", "parsing failed",
+            malformed = any(k in low for k in ("tool_use_failed", "tool call validation failed", "parsing failed", "failed to parse",
                                                 "failed_generation", "could not be parsed"))
             missing_model = status == 404 and "model" in low
-            if missing_model or (malformed and malformed_in_a_row >= 1):
+            if missing_model or (malformed and malformed_in_a_row >= len(MALFORMED_TEMPS)):
                 if not MODEL:
                     _BAD.add(kw.get("model"))
                     kw["model"] = model_for(client)
+                kw["temperature"] = 0
                 malformed_in_a_row = 0
             elif malformed:
+                kw["temperature"] = MALFORMED_TEMPS[malformed_in_a_row]
                 malformed_in_a_row += 1
             elif not (status in (429, 500, 502, 503, 504) or "Connection" in type(e).__name__):
                 raise
             if attempt == RETRIES:
                 raise
-            time.sleep(min(BACKOFF * 2 ** attempt, 30))
+            time.sleep(0.5 if malformed else min(BACKOFF * 2 ** attempt, 30))
 
 
 def _start(query, docs, index):
