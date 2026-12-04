@@ -210,12 +210,15 @@ _BAD, _AVAIL = set(), {}
 
 
 def _available(client):
-    if id(client) not in _AVAIL:
-        try:
-            _AVAIL[id(client)] = {m.id for m in client.models.list().data}
-        except Exception:
-            _AVAIL[id(client)] = None  # listing failed: fall back to the preferred list
-    return _AVAIL[id(client)]
+    hit = _AVAIL.get(id(client))
+    if hit and hit[0] is client:  # same object, not just a reused id() number
+        return hit[1]
+    try:
+        avail = {m.id for m in client.models.list().data}
+    except Exception:
+        avail = None  # listing failed: fall back to the preferred list
+    _AVAIL[id(client)] = (client, avail)
+    return avail
 
 
 def model_for(client):
