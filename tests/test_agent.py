@@ -426,6 +426,28 @@ class ListBodyErrors(Base):
         self.assertIn("rejected", str(cm.exception))
 
 
+class ThoughtSignature(Base):
+    def test_gemini_3_thought_signature_is_sent_back_with_the_tool_result(self):
+        sig = {"google": {"thought_signature": "abc123"}}
+        call = NS(id="c1", type="function", function=NS(name="check_seat_availability", arguments=json.dumps({"program": "BCA"})),
+                  extra_content=sig)
+        r, fake = ask("How many BCA seats?", [[call], [submit("15 seats.", [], ["check_seat_availability"])]])
+        sent_back = next(m for m in fake.sent[1] if m["role"] == "assistant")["tool_calls"][0]
+        self.assertEqual(sent_back["extra_content"], sig)
+        self.assertEqual(r["source"], "tool: check_seat_availability")
+
+    def test_the_signature_is_also_found_in_model_extra(self):
+        sig = {"google": {"thought_signature": "xyz"}}
+        call = NS(id="c1", type="function", function=NS(name="check_seat_availability", arguments=json.dumps({"program": "BCA"})),
+                  model_extra={"extra_content": sig})
+        r, fake = ask("How many BCA seats?", [[call], [submit("15 seats.", [], ["check_seat_availability"])]])
+        self.assertEqual(next(m for m in fake.sent[1] if m["role"] == "assistant")["tool_calls"][0]["extra_content"], sig)
+
+    def test_providers_without_one_are_unaffected(self):
+        r, fake = ask("How many BCA seats?", [[tool("check_seat_availability", {"program": "BCA"})], [submit("15 seats.", [], ["check_seat_availability"])]])
+        self.assertNotIn("extra_content", next(m for m in fake.sent[1] if m["role"] == "assistant")["tool_calls"][0])
+
+
 class Unavailable(Base):
     def test_message_uses_the_contact_details_from_the_document(self):
         msg = agent.unavailable_message(DOCS)

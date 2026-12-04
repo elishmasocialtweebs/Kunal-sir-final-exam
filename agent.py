@@ -423,12 +423,27 @@ def _call_id(call, i):
     return call.id or f"call_{i}"  # some providers return an empty id; the same rule is used for the matching tool result
 
 
+def _extra_content(call):
+    """Provider-specific data on a tool call that must be sent back unchanged. Gemini 3 puts a 'thought signature' here
+    (extra_content.google.thought_signature) and rejects the next request with a 400 if it is missing."""
+    ec = getattr(call, "extra_content", None)
+    if ec is None:
+        ec = (getattr(call, "model_extra", None) or {}).get("extra_content")
+    return ec
+
+
 def _assistant_dict(msg):
     d = {"role": "assistant", "content": msg.content or ""}
     if msg.tool_calls:
-        d["tool_calls"] = [{"id": _call_id(c, i), "type": "function",
-                            "function": {"name": c.function.name, "arguments": c.function.arguments or "{}"}}
-                           for i, c in enumerate(msg.tool_calls)]
+        calls = []
+        for i, c in enumerate(msg.tool_calls):
+            entry = {"id": _call_id(c, i), "type": "function",
+                     "function": {"name": c.function.name, "arguments": c.function.arguments or "{}"}}
+            ec = _extra_content(c)
+            if ec:
+                entry["extra_content"] = ec
+            calls.append(entry)
+        d["tool_calls"] = calls
     return d
 
 
