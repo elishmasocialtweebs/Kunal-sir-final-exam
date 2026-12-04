@@ -347,6 +347,23 @@ def _openai_tools(tool_defs):
             for t in tool_defs]
 
 
+def describe_error(e):
+    """A readable one-line description of an API error: type, status, the address that was called and the server's reply."""
+    resp = getattr(e, "response", None)
+    url = getattr(getattr(resp, "request", None), "url", None) or getattr(getattr(e, "request", None), "url", None)
+    body = getattr(e, "body", None)
+    if not body and resp is not None:
+        try:
+            body = resp.text
+        except Exception:
+            body = None
+    parts = [type(e).__name__, f"status={getattr(e, 'status_code', None)}"]
+    if url:
+        parts.append(f"url={url}")
+    parts.append(f"reply={str(body or e)[:400]}")
+    return " | ".join(parts)
+
+
 def _call_id(call, i):
     return call.id or f"call_{i}"  # some providers return an empty id; the same rule is used for the matching tool result
 
@@ -385,7 +402,7 @@ def chat(client, _deadline=None, **kw):
             low = text.lower()
             malformed = any(k in low for k in ("tool_use_failed", "tool call validation failed", "parsing failed", "failed to parse",
                                                 "failed_generation", "could not be parsed"))
-            missing_model = status == 404 and "model" in low
+            missing_model = status == 404  # unknown model (or address): try the next model; the final error names the address
             if status == 429 and any(k in low for k in ("tokens per day", "(tpd)", "requests per day", "(rpd)", "perday", "per day")):
                 # the whole day's allowance for THIS model is gone: waiting is pointless, switch to another model
                 if MODEL:

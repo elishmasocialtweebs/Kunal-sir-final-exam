@@ -86,7 +86,7 @@ def main():
         try:
             got = agent.answer_query(row["query"], client=client, mode=args.mode)
         except Exception as ex:  # a failed question counts as a miss; the run carries on
-            got = {"answer": f"ERROR: {type(ex).__name__}: {str(ex)[:150]}", "source": "error", "confidence_or_reasoning": ""}
+            got = {"answer": f"ERROR: {agent.describe_error(ex)[:500]}", "source": "error", "confidence_or_reasoning": ""}
         trace = dict(agent.LAST_TRACE)
         timing = dict(trace.get("timing", {}))
         if args.ttft and got["source"] != "error":
