@@ -7,15 +7,15 @@ and actions go through the backend functions in `tools_stub.py`. Every query ret
 
 ```bash
 pip install -r requirements.txt
-export GROQ_API_KEY=...             # or ANTHROPIC_API_KEY / OPENAI_API_KEY; set in your own terminal, never in the code
+export GROQ_API_KEY=...             # or ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY; set in your own terminal, never in the code
 python run.py --queries queries.json --out results.json
 ```
 
 `queries.json` is a JSON list of question strings. `results.json` gets one object per query, in the same order:
 `query`, `answer`, `source`, `confidence_or_reasoning`.
 
-Provider: picked from the key that is set (Groq, Anthropic Claude, OpenAI, or `LLM_API_KEY` + `LLM_BASE_URL`); each is used through its
-OpenAI-compatible endpoint. Model: chosen automatically from the models the account offers (Groq: `openai/gpt-oss-120b`; Anthropic: `claude-sonnet-5-5`).
+Provider: picked from the key that is set (Groq, Anthropic Claude, OpenAI, Google Gemini, or `LLM_API_KEY` + `LLM_BASE_URL`); `LLM_PROVIDER=gemini` (or groq, anthropic, openai) forces the choice when several keys are set. Each is used through its
+OpenAI-compatible endpoint. Model: chosen automatically from the models the account offers (Groq: `openai/gpt-oss-120b`; Anthropic: `claude-sonnet-5-5`; Gemini: `gemini-2.5-flash`).
 Optional environment variables: `ATLAS_MODEL` (a specific model), `LLM_BASE_URL` + `LLM_API_KEY` (another OpenAI-compatible
 provider), `ATLAS_CONTEXT=full` (put all documents in the prompt instead of retrieving; only for comparison).
 

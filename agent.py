@@ -29,30 +29,39 @@ PREFERRED_MODELS = ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "meta-llam
                     "openai/gpt-oss-20b", "qwen/qwen3.8-27b", "qwen/qwen3-32b", "llama-3.1-8b-instant"]
 BASE_URL = os.environ.get("LLM_BASE_URL", "https://api.groq.com/openai/v1")
 GROQ_URL, ANTHROPIC_URL = "https://api.groq.com/openai/v1", "https://api.anthropic.com/v1/"
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 # preferred models per provider, best first; the first one the account can use is picked (see model_for)
 PROVIDER_MODELS = {
     "groq": PREFERRED_MODELS,
     "anthropic": ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"],
     "openai": ["gpt-4.1", "gpt-4o", "gpt-4o-mini"],
+    "gemini": ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"],
     "custom": [],
 }
-MODEL_HINTS = {"groq": ("llama", "gpt-oss"), "anthropic": ("claude",), "openai": ("gpt",), "custom": ()}
+MODEL_HINTS = {"groq": ("llama", "gpt-oss"), "anthropic": ("claude",), "openai": ("gpt",), "gemini": ("gemini",), "custom": ()}
+NOT_CHAT = ("guard", "safeguard", "embed", "tts", "image", "audio", "whisper", "orpheus", "imagen", "veo", "live", "aqa",
+            "transcribe", "moderation", "vision", "robotics")
+# environment variables that hold each provider's key, and its endpoint
+PROVIDER_KEYS = {"groq": (["GROQ_API_KEY"], GROQ_URL), "anthropic": (["ANTHROPIC_API_KEY"], ANTHROPIC_URL),
+                 "openai": (["OPENAI_API_KEY"], None), "gemini": (["GEMINI_API_KEY", "GOOGLE_API_KEY"], GEMINI_URL)}
 _PROVIDER = ["groq"]  # set by make_client
 
 
 def provider_config(env=None):
     """Which provider to use, from the keys present in the environment: (name, base_url, key) or None.
-    Order: an explicit LLM_API_KEY (+ LLM_BASE_URL), then GROQ_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY."""
+    LLM_PROVIDER (groq | anthropic | openai | gemini | custom) forces the choice. Otherwise: an explicit LLM_API_KEY
+    (+ LLM_BASE_URL) first, then the first key found among Groq, Anthropic, OpenAI, Gemini."""
     env = os.environ if env is None else env
-    if env.get("LLM_API_KEY"):
+    forced = (env.get("LLM_PROVIDER") or "").strip().lower()
+    if (env.get("LLM_API_KEY") and not forced) or (forced == "custom" and env.get("LLM_API_KEY")):
         return ("custom", env.get("LLM_BASE_URL") or GROQ_URL, env["LLM_API_KEY"])
-    if env.get("GROQ_API_KEY"):
-        return ("groq", env.get("LLM_BASE_URL") or GROQ_URL, env["GROQ_API_KEY"])
-    if env.get("ANTHROPIC_API_KEY"):
-        return ("anthropic", env.get("LLM_BASE_URL") or ANTHROPIC_URL, env["ANTHROPIC_API_KEY"])
-    if env.get("OPENAI_API_KEY"):
-        return ("openai", env.get("LLM_BASE_URL"), env["OPENAI_API_KEY"])
+    for name in ([forced] if forced in PROVIDER_KEYS else list(PROVIDER_KEYS)):
+        keys, url = PROVIDER_KEYS[name]
+        for k in keys:
+            if env.get(k):
+                return (name, env.get("LLM_BASE_URL") or url, env[k])
     return None
+
 RETRIES, BACKOFF = 7, 2
 MALFORMED_TEMPS = [0.3, 0.6, 0.9]  # a retry at temperature 0 would repeat the same broken output
 MAX_TURNS = 8
@@ -309,7 +318,7 @@ def _available(client):
     if hit and hit[0] is client:  # same object, not just a reused id() number
         return hit[1]
     try:
-        avail = {m.id for m in client.models.list().data}
+        avail = {str(m.id).replace("models/", "", 1) for m in client.models.list().data}
     except Exception:
         avail = None  # listing failed: fall back to the preferred list
     _AVAIL[id(client)] = (client, avail)
@@ -327,8 +336,8 @@ def model_for(client):
     else:
         hints = MODEL_HINTS.get(_PROVIDER[0], ())
         pool = [m for m in preferred if m in avail] + \
-            sorted(m for m in avail if hints and any(h in m for h in hints) and "guard" not in m and "safeguard" not in m
-                   and m not in preferred)
+            sorted((m for m in avail if hints and any(h in m for h in hints) and not any(x in m for x in NOT_CHAT)
+                    and m not in preferred), reverse=True)
     pool = [m for m in pool if m not in _BAD] or pool
     return pool[0] if pool else (preferred[0] if preferred else "")
 
@@ -338,12 +347,16 @@ def _openai_tools(tool_defs):
             for t in tool_defs]
 
 
+def _call_id(call, i):
+    return call.id or f"call_{i}"  # some providers return an empty id; the same rule is used for the matching tool result
+
+
 def _assistant_dict(msg):
     d = {"role": "assistant", "content": msg.content or ""}
     if msg.tool_calls:
-        d["tool_calls"] = [{"id": c.id, "type": "function",
+        d["tool_calls"] = [{"id": _call_id(c, i), "type": "function",
                             "function": {"name": c.function.name, "arguments": c.function.arguments or "{}"}}
-                           for c in msg.tool_calls]
+                           for i, c in enumerate(msg.tool_calls)]
     return d
 
 
@@ -373,7 +386,7 @@ def chat(client, _deadline=None, **kw):
             malformed = any(k in low for k in ("tool_use_failed", "tool call validation failed", "parsing failed", "failed to parse",
                                                 "failed_generation", "could not be parsed"))
             missing_model = status == 404 and "model" in low
-            if status == 429 and any(k in low for k in ("tokens per day", "(tpd)", "requests per day", "(rpd)")):
+            if status == 429 and any(k in low for k in ("tokens per day", "(tpd)", "requests per day", "(rpd)", "perday", "per day")):
                 # the whole day's allowance for THIS model is gone: waiting is pointless, switch to another model
                 if MODEL:
                     raise
@@ -465,11 +478,11 @@ def run_agent(client, query, docs, system, index=None, deadline=None):
             messages.append({"role": "user", "content": "Please finish by calling submit_answer with your final answer."})
             continue
         final, others, pending = None, 0, []
-        for c in uses:
+        for i, c in enumerate(uses):
             name, args = c.function.name, _args(c)
             if name == "submit_answer":
                 final = args
-                pending.append((c.id, None))
+                pending.append((_call_id(c, i), None))
                 continue
             others += 1
             t2 = time.perf_counter()
@@ -483,7 +496,7 @@ def run_agent(client, query, docs, system, index=None, deadline=None):
             else:
                 out = execute_tool(name, args, query, calls)
             tm["tool_s"] += time.perf_counter() - t2
-            pending.append((c.id, json.dumps(out, ensure_ascii=False)))
+            pending.append((_call_id(c, i), json.dumps(out, ensure_ascii=False)))
         if final is not None and others == 0:
             trace()
             return finalize(query, final, calls, seen, docs)

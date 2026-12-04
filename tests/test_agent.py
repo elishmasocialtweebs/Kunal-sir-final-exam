@@ -199,6 +199,29 @@ class Providers(Base):
         self.assertEqual(c({"LLM_API_KEY": "k", "LLM_BASE_URL": "https://x/v1"}), ("custom", "https://x/v1", "k"))
         self.assertIsNone(c({}))
 
+    def test_gemini_key_names_and_endpoint(self):
+        c = agent.provider_config
+        self.assertEqual(c({"GEMINI_API_KEY": "k"}), ("gemini", "https://generativelanguage.googleapis.com/v1beta/openai/", "k"))
+        self.assertEqual(c({"GOOGLE_API_KEY": "k"})[0], "gemini")
+
+    def test_llm_provider_forces_the_choice_when_several_keys_are_set(self):
+        both = {"GROQ_API_KEY": "g", "GEMINI_API_KEY": "m"}
+        self.assertEqual(agent.provider_config(both)[0], "groq")
+        self.assertEqual(agent.provider_config({**both, "LLM_PROVIDER": "gemini"})[2], "m")
+        self.assertIsNone(agent.provider_config({"GROQ_API_KEY": "g", "LLM_PROVIDER": "gemini"}))  # forced, but no such key
+
+    def test_gemini_model_ids_with_the_models_prefix_are_understood(self):
+        agent._PROVIDER[0] = "gemini"
+        ids = ["models/gemini-2.5-pro", "models/gemini-2.5-flash", "models/text-embedding-004", "models/gemini-live-x"]
+        client = NS(models=NS(list=lambda: NS(data=[NS(id=i) for i in ids])))
+        self.assertEqual(agent.model_for(client), "gemini-2.5-flash")
+
+    def test_new_gemini_models_are_found_and_non_chat_models_skipped(self):
+        agent._PROVIDER[0] = "gemini"
+        ids = ["models/gemini-9-flash", "models/gemini-embedding-001", "models/gemini-9-flash-image"]
+        client = NS(models=NS(list=lambda: NS(data=[NS(id=i) for i in ids])))
+        self.assertEqual(agent.model_for(client), "gemini-9-flash")
+
     def test_explicit_key_wins_over_the_others(self):
         self.assertEqual(agent.provider_config({"LLM_API_KEY": "a", "GROQ_API_KEY": "b"})[0], "custom")
 
@@ -215,6 +238,28 @@ class Providers(Base):
         agent._PROVIDER[0] = "anthropic"
         broken = NS(models=NS(list=lambda: (_ for _ in ()).throw(RuntimeError("no listing"))))
         self.assertEqual(agent.model_for(broken), "claude-sonnet-5-5")
+
+
+class ProviderQuirks(Base):
+    def test_an_empty_tool_call_id_is_replaced_consistently(self):
+        r, fake = ask("How many BCA seats?", [[tool("check_seat_availability", {"program": "BCA"}, i="")],
+                                              [submit("15 seats.", [], ["check_seat_availability"])]])
+        messages = fake.sent[1]
+        assistant = next(m for m in messages if m["role"] == "assistant")
+        result = messages[-1]
+        self.assertEqual(assistant["tool_calls"][0]["id"], "call_0")
+        self.assertEqual(result["tool_call_id"], "call_0")
+        self.assertEqual(r["source"], "tool: check_seat_availability")
+
+    def test_gemini_style_daily_quota_message_switches_model(self):
+        class Limited(Exception):
+            status_code = 429
+        slept = []
+        agent.time.sleep = lambda s: slept.append(s)
+        msg = Limited("429 Quota exceeded for metric GenerateRequestsPerDayPerProjectPerModel-FreeTier, limit: 20")
+        r, fake = ask("q", [msg, [submit("ok")]])
+        self.assertNotEqual(fake.used[0], fake.used[1])
+        self.assertEqual(slept, [])
 
 
 class Unavailable(Base):
