@@ -7,14 +7,15 @@ functions in `tools_stub.py`, and returns the required JSON for every query.
 
 ```bash
 pip install -r requirements.txt
-export ANTHROPIC_API_KEY=...        # set in your own terminal, never in the code
+export GROQ_API_KEY=...             # set in your own terminal, never in the code
 python run.py --queries queries.json --out results.json
 ```
 
 `queries.json` is a JSON list of question strings. `results.json` gets one object per query, in the same order:
 `query`, `answer`, `source`, `confidence_or_reasoning`.
 
-Optional: `ATLAS_MODEL` selects another Claude model (default `claude-sonnet-5-5`).
+Model: `llama-3.3-70b-versatile` on Groq by default. Optional environment variables: `ATLAS_MODEL` (another Groq model),
+`LLM_BASE_URL` (any other OpenAI-compatible provider, with its key in `LLM_API_KEY`).
 
 ## Files
 

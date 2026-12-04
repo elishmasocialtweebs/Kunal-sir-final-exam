@@ -1,6 +1,6 @@
 """Atlas Admissions & Fee Helpdesk agent.
 
-Design: a tool-calling LLM agent. All 14 policy documents are placed in the system prompt (they are short, so no
+Design: a tool-calling LLM agent (Groq, via its OpenAI-compatible API). All 14 policy documents are placed in the system prompt (they are short, so no
 vector search is needed and nothing can be missed by retrieval). The backend functions in tools_stub.py are offered
 as tools, plus a safe calculator and a final `submit_answer` tool that forces the structured output.
 
@@ -11,13 +11,16 @@ import ast
 import json
 import os
 import re
+import time
 from pathlib import Path
 
 import tools_stub
 
 HERE = Path(__file__).resolve().parent
 DOCS_DIR = HERE / "docs"
-MODEL = os.environ.get("ATLAS_MODEL", "claude-sonnet-5-5")
+MODEL = os.environ.get("ATLAS_MODEL", "llama-3.3-70b-versatile")
+BASE_URL = os.environ.get("LLM_BASE_URL", "https://api.groq.com/openai/v1")
+RETRIES, BACKOFF = 5, 2
 MAX_TURNS = 8
 
 BACKEND_TOOLS = ["check_application_status", "check_fee_refund_status", "check_seat_availability",
@@ -200,38 +203,72 @@ def finalize(query, payload, calls, docs):
             "confidence_or_reasoning": reasoning}
 
 
+def _openai_tools(tool_defs):
+    return [{"type": "function", "function": {"name": t["name"], "description": t["description"], "parameters": t["input_schema"]}}
+            for t in tool_defs]
+
+
+def _assistant_dict(msg):
+    d = {"role": "assistant", "content": msg.content or ""}
+    if msg.tool_calls:
+        d["tool_calls"] = [{"id": c.id, "type": "function",
+                            "function": {"name": c.function.name, "arguments": c.function.arguments or "{}"}}
+                           for c in msg.tool_calls]
+    return d
+
+
+def _args(call):
+    try:
+        a = json.loads(call.function.arguments or "{}")
+        return a if isinstance(a, dict) else {}
+    except ValueError:
+        return {}
+
+
+def chat(client, **kw):
+    """One model call. Rate limits (429), server errors and the model's occasional malformed tool call are retried."""
+    for attempt in range(RETRIES + 1):
+        try:
+            return client.chat.completions.create(**kw)
+        except Exception as e:
+            status = getattr(e, "status_code", None)
+            transient = status in (429, 500, 502, 503, 504) or "tool_use_failed" in str(e) or "Connection" in type(e).__name__
+            if not transient or attempt == RETRIES:
+                raise
+            time.sleep(min(BACKOFF * 2 ** attempt, 30))
+
+
 def run_agent(client, query, docs, system):
-    tool_defs = [t for t in TOOL_DEFS if t["name"] in ("calculate", "submit_answer") or hasattr(tools_stub, t["name"])]
-    messages = [{"role": "user", "content": query}]
+    tools = _openai_tools([t for t in TOOL_DEFS if t["name"] in ("calculate", "submit_answer") or hasattr(tools_stub, t["name"])])
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": query}]
     calls, nudged = [], False
     for _ in range(MAX_TURNS):
-        resp = client.messages.create(
-            model=MODEL, max_tokens=1500,
-            system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-            tools=tool_defs, messages=messages)
-        messages.append({"role": "assistant", "content": resp.content})
-        uses = [b for b in resp.content if b.type == "tool_use"]
+        resp = chat(client, model=MODEL, temperature=0, max_tokens=1200, tools=tools, tool_choice="auto", messages=messages)
+        msg = resp.choices[0].message
+        messages.append(_assistant_dict(msg))
+        uses = msg.tool_calls or []
         if not uses:
             if nudged:
                 break
             nudged = True
             messages.append({"role": "user", "content": "Please finish by calling submit_answer with your final answer."})
             continue
-        final, others, results = None, 0, []
-        for b in uses:
-            if b.name == "submit_answer":
-                final = b.input
+        final, others, pending = None, 0, []
+        for c in uses:
+            name, args = c.function.name, _args(c)
+            if name == "submit_answer":
+                final = args
+                pending.append((c.id, None))
                 continue
             others += 1
-            out = execute_tool(b.name, dict(b.input), query, calls)
-            results.append({"type": "tool_result", "tool_use_id": b.id, "content": json.dumps(out, ensure_ascii=False)})
+            out = execute_tool(name, args, query, calls)
+            pending.append((c.id, json.dumps(out, ensure_ascii=False)))
         if final is not None and others == 0:
             return finalize(query, final, calls, docs)
-        for b in uses:
-            if b.name == "submit_answer":
-                note = "Not recorded yet: tool results arrived in the same turn. Read them, then call submit_answer again." if others else "Recorded."
-                results.append({"type": "tool_result", "tool_use_id": b.id, "content": note})
-        messages.append({"role": "user", "content": results})
+        for cid, content in pending:  # every tool call must be answered before the next model turn
+            if content is None:
+                content = "Not recorded yet: tool results arrived in the same turn. Read them, then call submit_answer again."
+            messages.append({"role": "tool", "tool_call_id": cid, "content": content})
     return {"query": query, "answer": "I could not complete this request. Please contact the admissions helpline.",
             "source": "none", "confidence_or_reasoning": "The assistant did not reach a final answer within the step limit."}
 
@@ -241,10 +278,11 @@ _STATE = {}
 
 
 def make_client():
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        raise RuntimeError("ANTHROPIC_API_KEY is not set in the environment")
-    import anthropic
-    return anthropic.Anthropic()
+    key = os.environ.get("GROQ_API_KEY") or os.environ.get("LLM_API_KEY")
+    if not key:
+        raise RuntimeError("GROQ_API_KEY is not set in the environment")
+    from openai import OpenAI
+    return OpenAI(api_key=key, base_url=BASE_URL, timeout=60)
 
 
 def answer_query(query, client=None, docs=None):

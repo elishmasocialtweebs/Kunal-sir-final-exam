@@ -1,6 +1,6 @@
 """Evaluate the assistant on the practice set (qna.csv).
 
-Two measures (needs ANTHROPIC_API_KEY):
+Two measures (needs GROQ_API_KEY):
   1. Source routing accuracy: did the system pick the right sources (document / tool / both / none)?
   2. Answer correctness by an LLM judge: does the answer contain the same key facts and numbers as the expected one?
 Also reports the hallucination-control result: for 'trick' and 'ambiguous' questions, did it answer 'none'?
@@ -25,8 +25,8 @@ def judge(client, row, got):
         "(extra harmless detail is fine, wording does not matter). For questions the reference says cannot be answered or are "
         "ambiguous, the system answer is correct only if it says the information is unavailable or asks a clarifying question.\n"
         'Reply with only JSON: {"correct": true or false, "reason": "short"}')
-    resp = client.messages.create(model=agent.MODEL, max_tokens=300, messages=[{"role": "user", "content": prompt}])
-    text = "".join(b.text for b in resp.content if b.type == "text")
+    resp = agent.chat(client, model=agent.MODEL, temperature=0, max_tokens=300, messages=[{"role": "user", "content": prompt}])
+    text = resp.choices[0].message.content or ""
     m = re.search(r"\{.*\}", text, re.S)
     try:
         return json.loads(m.group(0))

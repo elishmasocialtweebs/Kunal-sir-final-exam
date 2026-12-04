@@ -1,7 +1,7 @@
 # Write-up: Smart Admissions & Fee Helpdesk Assistant
 
 ## Architecture chosen and why
-A **tool-calling agent** (Claude) with **all 14 policy documents placed directly in the prompt**.
+A **tool-calling agent** (Llama 3.3 70B on Groq, through its OpenAI-compatible API) with **all 14 policy documents placed directly in the prompt**.
 - The documents are only a few pages in total, so a vector database and chunk retrieval would add failure
   points (a missed chunk means a wrong answer) without any benefit. Putting everything in the prompt means the
   model always sees the whole policy.
@@ -46,5 +46,8 @@ tool errors, and the output shape.
 - When multiple documents apply, the source lists each one as `document: a.txt + document: b.txt`; the exact format
   for that case is not defined in the brief.
 - Raising a ticket relies on the prompt only, not a code guard.
-- Needs network access and an API key at run time; each query is several model calls, so it is not the fastest option.
+- Needs network access and an API key at run time; each query is several model calls. Groq's free tier has token-per-minute
+  limits, so calls are retried with a wait when rate limited, which can make a run slower.
+- An open model such as Llama follows tool-call instructions less reliably than the largest models; the code retries malformed
+  tool calls and the guards limit the damage, but the answers should be reviewed.
 - Fees and policy are read from the documents; no handling of conflicting documents.

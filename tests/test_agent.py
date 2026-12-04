@@ -11,22 +11,31 @@ DOCS = agent.load_docs()
 
 
 def tool(name, inp, i="t1"):
-    return NS(type="tool_use", name=name, input=inp, id=i)
+    return NS(id=i, type="function", function=NS(name=name, arguments=json.dumps(inp)))
 
 
 def submit(answer="ok", docs=(), tools=(), reasoning="r", i="s1"):
     return tool("submit_answer", {"answer": answer, "documents_used": list(docs), "tools_used": list(tools), "reasoning": reasoning}, i)
 
 
+def text(s):
+    return NS(content=s, tool_calls=None)
+
+
 class Fake:
-    """Returns the scripted turns one by one and remembers what it was sent."""
+    """Plays back scripted turns (each a list of tool calls, or a text reply) and remembers what it was sent."""
     def __init__(self, turns):
         self.turns, self.sent = list(turns), []
-        self.messages = self
+        self.chat = self
+        self.completions = self
 
     def create(self, **kw):
         self.sent.append(list(kw["messages"]))  # snapshot: the agent keeps appending to the same list
-        return NS(content=self.turns.pop(0))
+        turn = self.turns.pop(0)
+        if isinstance(turn, Exception):
+            raise turn
+        msg = turn if isinstance(turn, NS) else NS(content=None, tool_calls=turn)
+        return NS(choices=[NS(message=msg)])
 
 
 def ask(query, turns):
@@ -89,7 +98,7 @@ class AgentFlows(Base):
             [tool("check_seat_availability", {"program": "BCA"})],
             [submit("15 seats are available.", [], ["check_seat_availability"])]])
         self.assertEqual(r["source"], "tool: check_seat_availability")
-        result_sent = fake.sent[1][-1]["content"][0]["content"]
+        result_sent = fake.sent[1][-1]["content"]
         self.assertEqual(json.loads(result_sent)["seats"], 15)
 
     def test_mixed_question(self):
@@ -105,7 +114,7 @@ class AgentFlows(Base):
             [tool("withdraw_application", {"application_id": "APP1004"})],
             [submit("Refund would be Rs 20,000; nothing was withdrawn.", ["refund_withdrawal_policy.txt"], ["withdraw_application"])]])
         self.assertEqual(tools_stub._APPLICATIONS["APP1004"]["status"], "Seat Confirmed")
-        self.assertTrue(json.loads(fake.sent[1][-1]["content"][0]["content"])["blocked"])
+        self.assertTrue(json.loads(fake.sent[1][-1]["content"])["blocked"])
         self.assertEqual(r["source"], "document: refund_withdrawal_policy.txt")
         self.assertIn("Safety guard", r["confidence_or_reasoning"])
 
@@ -124,7 +133,7 @@ class AgentFlows(Base):
         r, fake = ask("status?", [
             [tool("check_application_status", {"wrong_arg": "x"})],
             [submit("Please give your application ID.")]])
-        self.assertIn("error", json.loads(fake.sent[1][-1]["content"][0]["content"]))
+        self.assertIn("error", json.loads(fake.sent[1][-1]["content"]))
         self.assertEqual(r["source"], "none")
 
     def test_submit_in_same_turn_as_tool_is_not_accepted(self):
@@ -134,9 +143,34 @@ class AgentFlows(Base):
         self.assertEqual(r["answer"], "15 seats.")
 
     def test_no_submit_falls_back_safely(self):
-        r, _ = ask("hello", [[NS(type="text", text="hi")], [NS(type="text", text="hi again")]])
+        r, _ = ask("hello", [text("hi"), text("hi again")])
         self.assertEqual(r["source"], "none")
         self.assertEqual(set(r), {"query", "answer", "source", "confidence_or_reasoning"})
+
+
+class Retries(Base):
+    def setUp(self):
+        super().setUp()
+        self._sleep, agent.time.sleep = agent.time.sleep, lambda s: None
+
+    def tearDown(self):
+        agent.time.sleep = self._sleep
+
+    def test_rate_limit_is_retried(self):
+        class Limited(Exception):
+            status_code = 429
+        r, _ = ask("What is the yearly tuition for BBA?", [Limited("rate limit"), [submit("Rs 1,20,000.", ["fee_structure.txt"])]])
+        self.assertEqual(r["source"], "document: fee_structure.txt")
+
+    def test_malformed_tool_call_is_retried(self):
+        r, _ = ask("q", [RuntimeError("tool_use_failed: bad generation"), [submit("ok")]])
+        self.assertEqual(r["answer"], "ok")
+
+    def test_real_errors_are_not_swallowed(self):
+        class Bad(Exception):
+            status_code = 401
+        with self.assertRaises(Bad):
+            ask("q", [Bad("invalid key")])
 
 
 class Cli(Base):
