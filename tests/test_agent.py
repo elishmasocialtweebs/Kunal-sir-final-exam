@@ -14,8 +14,11 @@ def tool(name, inp, i="t1"):
     return NS(id=i, type="function", function=NS(name=name, arguments=json.dumps(inp)))
 
 
-def submit(answer="ok", docs=(), tools=(), reasoning="r", i="s1"):
-    return tool("submit_answer", {"answer": answer, "documents_used": list(docs), "tools_used": list(tools), "reasoning": reasoning}, i)
+def submit(answer="ok", docs=(), tools=(), reasoning="r", i="s1", outcome=None):
+    payload = {"answer": answer, "documents_used": list(docs), "tools_used": list(tools), "reasoning": reasoning}
+    if outcome:
+        payload["outcome"] = outcome
+    return tool("submit_answer", payload, i)
 
 
 def text(s):
@@ -182,6 +185,33 @@ class Rag(Base):
         ask("What is the yearly tuition for BBA?", [[submit("Rs 1,20,000.", ["fee_structure.txt"])]])
         self.assertIn("fee_structure.txt", agent.LAST_TRACE["seen_docs"])
         self.assertTrue(agent.LAST_TRACE["contexts"])
+
+
+class Unavailable(Base):
+    def test_message_uses_the_contact_details_from_the_document(self):
+        msg = agent.unavailable_message(DOCS)
+        for fact in ("1800-000-0000", "admissions@atlasskilltech.example", "1 working day", "Monday to Saturday, 9 AM to 6 PM"):
+            self.assertIn(fact, msg)
+        self.assertNotIn("15 minutes", msg)  # no invented response time
+
+    def test_unavailable_outcome_gets_the_standard_reply_and_no_source(self):
+        r, _ = ask("What is on the cafeteria menu this week?", [[submit("Not available.", ["support_hours.txt"], [], "not in docs", outcome="unavailable")]])
+        self.assertEqual(r["source"], "none")
+        self.assertIn("1800-000-0000", r["answer"])
+        self.assertIn("could not find", r["answer"])
+
+    def test_clarification_keeps_the_models_question(self):
+        r, _ = ask("What is the status?", [[submit("Which application or ticket ID do you mean?", outcome="clarification")]])
+        self.assertEqual(r["answer"], "Which application or ticket ID do you mean?")
+
+    def test_a_normal_answer_is_untouched_and_a_missing_outcome_is_fine(self):
+        r, _ = ask("What is the yearly tuition for BBA?", [[submit("Rs 1,20,000 per year.", ["fee_structure.txt"], outcome="answered")]])
+        self.assertEqual(r["answer"], "Rs 1,20,000 per year.")
+        r2, _ = ask("What is the yearly tuition for BBA?", [[submit("Rs 1,20,000 per year.", ["fee_structure.txt"])]])
+        self.assertEqual(r2["answer"], "Rs 1,20,000 per year.")
+
+    def test_without_the_support_document_the_models_text_is_kept(self):
+        self.assertIsNone(agent.unavailable_message({"fee_structure.txt": "x"}))
 
 
 class MinimalCitations(Base):

@@ -71,8 +71,10 @@ TOOL_DEFS = [
          "answer": {"type": "string", "description": "The reply to the student."},
          "documents_used": {"type": "array", "items": _STR, "description": "File names of the policy documents whose content you relied on, e.g. fee_structure.txt. Empty if none."},
          "tools_used": {"type": "array", "items": _STR, "description": "Names of backend tools whose results you relied on. Empty if none."},
-         "reasoning": {"type": "string", "description": "One or two sentences: how the answer was derived."}},
-         "required": ["answer", "documents_used", "tools_used", "reasoning"]}},
+         "reasoning": {"type": "string", "description": "One or two sentences: how the answer was derived."},
+         "outcome": {"type": "string", "enum": ["answered", "clarification", "unavailable"],
+                     "description": "answered = you answered from the policy text or tool results (including 'not found' reported by a tool); clarification = you are asking the student for missing details; unavailable = neither the policy text nor the tools contain the answer."}},
+         "required": ["answer", "documents_used", "tools_used", "reasoning", "outcome"]}},
 ]
 
 SYSTEM_RULES = """You are the Admissions & Fee Helpdesk Assistant of Atlas SkillTech University.
@@ -89,7 +91,7 @@ HOW TO DECIDE
 NEVER GUESS
 - If a tool needs an application ID, ticket ID or programme and the student did not give it, do NOT call a tool and do NOT invent one: ask a short clarifying question. Same for any vague question such as "What is the status?" (ask what they mean and for the ID).
 - If the question can be answered only partly (for example a scholarship question with income but no 12th percentage), answer what the policy text allows and say exactly what is missing. State any assumption explicitly.
-- If the answer is in neither the policy text nor tool results (cafeteria menu, exchange programmes, anything unrelated), say the information is not available in the documents or tools and suggest the helpline/email from the support-hours document (search for it if you do not have it).
+- If the answer is in neither the policy text nor tool results (cafeteria menu, exchange programmes, anything unrelated), set outcome to "unavailable". The system then replies with the helpline and email from the support-hours document, so keep your own answer text to one short sentence saying it is not available.
 - If a tool says an ID or programme was not found, report that; do not guess another one.
 
 ACTIONS
@@ -98,7 +100,7 @@ ACTIONS
 
 STYLE: short, plain, 1 to 4 sentences, but COMPLETE: include every condition, exception and amount in the excerpts that directly bears on the question (for example what a fee is adjusted against, who a rule does not apply to, the deadline and what happens if it is missed). Do not add unrelated facts. Copy names, numbers and statuses exactly from the sources. Use "Rs" amounts as written in the documents.
 
-FINISH by calling submit_answer once. In documents_used list only the policy files whose content you actually stated in your answer, using the single most direct file (add a second file only if your answer needs a fact that appears only there); do not list a file just because it was in the excerpts. In tools_used list the backend tools whose results you relied on. When you used both a document and a tool, list both. If you are only asking a question or have no valid answer, leave both lists empty."""
+FINISH by calling submit_answer once, with outcome set to "answered", "clarification" (you are asking the student for missing details) or "unavailable". In documents_used list only the policy files whose content you actually stated in your answer, using the single most direct file (add a second file only if your answer needs a fact that appears only there); do not list a file just because it was in the excerpts. In tools_used list the backend tools whose results you relied on. When you used both a document and a tool, list both. If you are only asking a question or have no valid answer, leave both lists empty."""
 
 
 def load_docs(docs_dir=DOCS_DIR):
@@ -232,9 +234,34 @@ def minimal_docs(answer, docs_used, doc_texts, covered_text=""):
     return chosen
 
 
+def unavailable_message(doc_texts):
+    """Standard reply when the documents and tools do not have the answer. The contact details are read from the
+    support-hours document, nothing is invented (in particular no response time other than the one the document states)."""
+    t = (doc_texts or {}).get("support_hours.txt", "")
+    phone = re.search(r"Helpline:\s*([\d][\d\-\s]*\d)", t)
+    email = re.search(r"Email:\s*(\S+@\S+?)\.(?:\s|$)", t)
+    hours = re.search(r"(Monday to Saturday,\s*[^.]+)", t)
+    reply = re.search(r"answered within ([^.]+)\.", t)
+    if not (phone or email):
+        return None
+    ways = []
+    if phone:
+        ways.append(f"call the helpline on {phone.group(1).strip()}" + (f" ({hours.group(1).strip()})" if hours else ""))
+    if email:
+        ways.append(f"email {email.group(1)}" + (f" (emails are answered within {reply.group(1).strip()})" if reply else ""))
+    msg = "I could not find that in our admissions documents or helpdesk records. You can " + " or ".join(ways) + "."
+    if "ticket" in t.lower():
+        msg += " Complex issues can also be raised as a helpdesk ticket."
+    return msg
+
+
 def finalize(query, payload, calls, docs, doc_texts=None):
     answer = str(payload.get("answer", "")).strip() or "I could not produce an answer for this question."
     reasoning = str(payload.get("reasoning", "")).strip()
+    if payload.get("outcome") == "unavailable":
+        msg = unavailable_message(doc_texts)
+        if msg:
+            return {"query": query, "answer": msg, "source": "none", "confidence_or_reasoning": reasoning or "Not found in the documents or tools."}
     blocked = [c for c in calls if c.name == "withdraw_application" and not c.executed]
     if blocked:
         reasoning = (reasoning + " " if reasoning else "") + "(Safety guard blocked withdraw_application: the student did not clearly ask to withdraw.)"
