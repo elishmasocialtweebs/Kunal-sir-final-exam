@@ -21,7 +21,7 @@ DOCS_DIR = HERE / "docs"
 MODEL = os.environ.get("ATLAS_MODEL", "")  # empty = choose automatically from what the provider offers
 # Best first. All of these support tool calling on Groq; the first one the account can use is picked.
 PREFERRED_MODELS = ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "meta-llama/llama-4-scout-17b-16e-instruct",
-                    "openai/gpt-oss-20b", "qwen/qwen3-32b", "llama-3.1-8b-instant"]
+                    "openai/gpt-oss-20b", "qwen/qwen3.8-27b", "qwen/qwen3-32b", "llama-3.1-8b-instant"]
 BASE_URL = os.environ.get("LLM_BASE_URL", "https://api.groq.com/openai/v1")
 RETRIES, BACKOFF = 5, 2
 MAX_TURNS = 8
@@ -227,7 +227,7 @@ def model_for(client):
         pool = list(PREFERRED_MODELS)
     else:
         pool = [m for m in PREFERRED_MODELS if m in avail] + \
-            sorted(m for m in avail if ("llama" in m or "gpt-oss" in m) and m not in PREFERRED_MODELS)
+            sorted(m for m in avail if ("llama" in m or "gpt-oss" in m) and "guard" not in m and "safeguard" not in m and m not in PREFERRED_MODELS)
     pool = [m for m in pool if m not in _BAD] or pool
     return pool[0] if pool else PREFERRED_MODELS[0]
 
