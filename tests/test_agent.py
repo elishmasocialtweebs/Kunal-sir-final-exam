@@ -25,11 +25,12 @@ def text(s):
 class Fake:
     """Plays back scripted turns (each a list of tool calls, or a text reply) and remembers what it was sent."""
     def __init__(self, turns):
-        self.turns, self.sent = list(turns), []
+        self.turns, self.sent, self.used = list(turns), [], []
         self.chat = self
         self.completions = self
 
     def create(self, **kw):
+        self.used.append(kw.get("model"))
         self.sent.append(list(kw["messages"]))  # snapshot: the agent keeps appending to the same list
         turn = self.turns.pop(0)
         if isinstance(turn, Exception):
@@ -46,6 +47,7 @@ def ask(query, turns):
 class Base(unittest.TestCase):
     def setUp(self):
         importlib.reload(tools_stub)  # fresh in-memory backend for every test
+        agent._BAD.clear(); agent._AVAIL.clear()
 
 
 class SourceBuilding(Base):
@@ -165,6 +167,19 @@ class Retries(Base):
     def test_malformed_tool_call_is_retried(self):
         r, _ = ask("q", [RuntimeError("tool_use_failed: bad generation"), [submit("ok")]])
         self.assertEqual(r["answer"], "ok")
+
+    def test_model_that_keeps_breaking_is_replaced(self):
+        broken = RuntimeError("Tool call validation failed: attempted to call tool 'commentary' which was not in request.tools")
+        r, fake = ask("q", [broken, broken, [submit("ok")]])
+        self.assertEqual(r["answer"], "ok")
+        self.assertEqual(fake.used[0], agent.PREFERRED_MODELS[0])
+        self.assertEqual(fake.used[2], agent.PREFERRED_MODELS[1])
+
+    def test_missing_model_switches_immediately(self):
+        class NotFound(Exception):
+            status_code = 404
+        r, fake = ask("q", [NotFound("The model `x` does not exist"), [submit("ok")]])
+        self.assertNotEqual(fake.used[0], fake.used[1])
 
     def test_real_errors_are_not_swallowed(self):
         class Bad(Exception):

@@ -206,24 +206,30 @@ def finalize(query, payload, calls, docs):
             "confidence_or_reasoning": reasoning}
 
 
-_RESOLVED = {}
+_BAD, _AVAIL = set(), {}
+
+
+def _available(client):
+    if id(client) not in _AVAIL:
+        try:
+            _AVAIL[id(client)] = {m.id for m in client.models.list().data}
+        except Exception:
+            _AVAIL[id(client)] = None  # listing failed: fall back to the preferred list
+    return _AVAIL[id(client)]
 
 
 def model_for(client):
-    """ATLAS_MODEL if set; otherwise the first preferred model the provider says this account can use."""
+    """ATLAS_MODEL if set; otherwise the best preferred model this account can use and that has not misbehaved."""
     if MODEL:
         return MODEL
-    if id(client) in _RESOLVED:
-        return _RESOLVED[id(client)]
-    chosen = PREFERRED_MODELS[0]
-    try:
-        available = {m.id for m in client.models.list().data}
-        chosen = next((m for m in PREFERRED_MODELS if m in available), None) or \
-            next((m for m in sorted(available) if "llama" in m or "gpt-oss" in m), chosen)
-    except Exception:
-        pass  # listing failed: keep the default and let the real call report any problem
-    _RESOLVED[id(client)] = chosen
-    return chosen
+    avail = _available(client)
+    if avail is None:
+        pool = list(PREFERRED_MODELS)
+    else:
+        pool = [m for m in PREFERRED_MODELS if m in avail] + \
+            sorted(m for m in avail if ("llama" in m or "gpt-oss" in m) and m not in PREFERRED_MODELS)
+    pool = [m for m in pool if m not in _BAD] or pool
+    return pool[0] if pool else PREFERRED_MODELS[0]
 
 
 def _openai_tools(tool_defs):
@@ -249,14 +255,29 @@ def _args(call):
 
 
 def chat(client, **kw):
-    """One model call. Rate limits (429), server errors and the model's occasional malformed tool call are retried."""
+    """One model call, made robust:
+    - rate limits (429) and server errors are retried after a wait;
+    - a malformed tool call (some open models emit one now and then) is retried, and if the same model keeps doing it
+      (or does not exist for this account) it is marked bad and the next available model is used."""
+    malformed_in_a_row = 0
     for attempt in range(RETRIES + 1):
         try:
             return client.chat.completions.create(**kw)
         except Exception as e:
-            status = getattr(e, "status_code", None)
-            transient = status in (429, 500, 502, 503, 504) or "tool_use_failed" in str(e) or "Connection" in type(e).__name__
-            if not transient or attempt == RETRIES:
+            status, text = getattr(e, "status_code", None), str(e)
+            low = text.lower()
+            malformed = "tool_use_failed" in low or "tool call validation failed" in low
+            missing_model = status == 404 and "model" in low
+            if missing_model or (malformed and malformed_in_a_row >= 1):
+                if not MODEL:
+                    _BAD.add(kw.get("model"))
+                    kw["model"] = model_for(client)
+                malformed_in_a_row = 0
+            elif malformed:
+                malformed_in_a_row += 1
+            elif not (status in (429, 500, 502, 503, 504) or "Connection" in type(e).__name__):
+                raise
+            if attempt == RETRIES:
                 raise
             time.sleep(min(BACKOFF * 2 ** attempt, 30))
 
