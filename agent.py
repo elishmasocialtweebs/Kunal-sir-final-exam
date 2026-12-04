@@ -35,7 +35,7 @@ PROVIDER_MODELS = {
     "groq": PREFERRED_MODELS,
     "anthropic": ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"],
     "openai": ["gpt-4.1", "gpt-4o", "gpt-4o-mini"],
-    "gemini": ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"],
+    "gemini": ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
     "custom": [],
 }
 MODEL_HINTS = {"groq": ("llama", "gpt-oss"), "anthropic": ("claude",), "openai": ("gpt",), "gemini": ("gemini",), "custom": ()}
@@ -417,7 +417,8 @@ def chat(client, _deadline=None, **kw):
             if missing_model or (malformed and malformed_in_a_row >= len(MALFORMED_TEMPS)):
                 if not MODEL:
                     _BAD.add(kw.get("model"))
-                    kw["model"] = model_for(client)
+                    hint = re.search(r"use models/([\w.\-]+)", text) if missing_model else None  # e.g. "no longer available ... use models/gemini-3.8-flash"
+                    kw["model"] = hint.group(1) if hint and hint.group(1) not in _BAD else model_for(client)
                 kw["temperature"] = 0
                 malformed_in_a_row = 0
             elif malformed:

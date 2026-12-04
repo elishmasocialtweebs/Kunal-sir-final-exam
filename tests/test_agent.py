@@ -212,9 +212,9 @@ class Providers(Base):
 
     def test_gemini_model_ids_with_the_models_prefix_are_understood(self):
         agent._PROVIDER[0] = "gemini"
-        ids = ["models/gemini-2.5-pro", "models/gemini-2.5-flash", "models/text-embedding-004", "models/gemini-live-x"]
+        ids = ["models/gemini-3.5-flash", "models/gemini-3.8-flash", "models/text-embedding-004", "models/gemini-live-x"]
         client = NS(models=NS(list=lambda: NS(data=[NS(id=i) for i in ids])))
-        self.assertEqual(agent.model_for(client), "gemini-2.5-flash")
+        self.assertEqual(agent.model_for(client), "gemini-3.8-flash")
 
     def test_new_gemini_models_are_found_and_non_chat_models_skipped(self):
         agent._PROVIDER[0] = "gemini"
@@ -250,6 +250,14 @@ class ProviderQuirks(Base):
         self.assertEqual(assistant["tool_calls"][0]["id"], "call_0")
         self.assertEqual(result["tool_call_id"], "call_0")
         self.assertEqual(r["source"], "tool: check_seat_availability")
+
+    def test_a_retired_model_message_is_followed_to_the_suggested_model(self):
+        class NotFound(Exception):
+            status_code = 404
+        msg = ("Error code: 404 - This model models/gemini-2.5-flash is no longer available to new users. "
+               "Please update your code to use models/gemini-3.5-flash-lite for the latest features")
+        r, fake = ask("q", [NotFound(msg), [submit("ok")]])
+        self.assertEqual(fake.used[1], "gemini-3.5-flash-lite")
 
     def test_gemini_style_daily_quota_message_switches_model(self):
         class Limited(Exception):
