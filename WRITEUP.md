@@ -1,53 +1,75 @@
 # Write-up: Smart Admissions & Fee Helpdesk Assistant
 
-## Architecture chosen and why
-A **tool-calling agent** (an open model on Groq, through its OpenAI-compatible API; the code picks the best tool-calling model the account offers) with **all 14 policy documents placed directly in the prompt**.
-- The documents are only a few pages in total, so a vector database and chunk retrieval would add failure
-  points (a missed chunk means a wrong answer) without any benefit. Putting everything in the prompt means the
-  model always sees the whole policy.
-- The six backend functions are exposed as tools. The model chooses when to call them, and can chain them, which
-  is what mixed questions need (e.g. read `days_to_classes` from the application, then apply the refund bracket).
-- A `calculate` tool does all arithmetic exactly (refunds, fee sums), because language models can slip on sums.
-- A final `submit_answer` tool forces the structured output, so there is no free-text JSON to parse.
-- A fine-tuned model was rejected: the data is small, the policies change, and a tool is the only way to get live values.
+## Architecture: RAG + a tool-calling agent
+```
+question -> hybrid retrieval -> top excerpts -> LLM agent <-> backend tools / calculator / search_policy -> submit_answer -> source check -> JSON
+```
+- **RAG for policy.** The 14 documents are indexed. For each question the system retrieves the most relevant excerpts and gives
+  only those to the model, each headed by its file name. The model can call `search_policy` with its own rewritten query if the first
+  excerpts do not answer the question (agentic retrieval).
+- **Tools for live data and actions.** The six backend functions are tools; the model picks them and can chain them. Mixed questions
+  need this (read `days_to_classes` from the application, then apply the refund bracket from the retrieved policy).
+- **Exact arithmetic.** A `calculate` tool does every sum and percentage, because language models can slip on arithmetic.
+- **Structured output.** A final `submit_answer` tool forces the answer, sources and reasoning into fields; no free-text JSON is parsed.
+- **Fine-tuning rejected:** the data is tiny, policies change, and live values can only come from tools.
 
-## How the `source` field is made trustworthy
-The model proposes which documents and tools it used, but the code only accepts documents that exist in `docs/`
-and tools that were really executed in that run. An invented file or a tool that was never called is dropped.
-If nothing valid remains the source is `none`.
+## Retrieval strategy
+1. **Chunking:** each document is cut into small overlapping windows of 3 lines (stride 2). Each chunk is indexed with its document
+   name and title, so "refund" finds the bullet lines of the refund policy even where they do not repeat the word.
+2. **Two rankers:** BM25 on stemmed words (exact vocabulary, numbers, rare terms) and TF-IDF cosine on character 3/4-grams
+   (typos and spelling variants such as instalment/installment).
+3. **Query expansion:** a small hand-written domain thesaurus (cancel -> withdraw, dorm -> hostel, cost -> fee) at lower weight.
+4. **Fusion:** Reciprocal Rank Fusion of the two rankers; rank based, so the two score scales need no calibration.
+5. **Context building:** top 4 chunks are merged into contiguous spans per document, so the model sees coherent text.
+6. **Match strength:** the share of the question's rare words found in the retrieved text; "weak" warns the model the policy may
+   not contain the answer.
+- **Why not embeddings:** Groq has no embedding endpoint, the corpus is 14 short files, and a lexical hybrid is free, offline,
+  deterministic and easy to explain. The cost: no true semantic matching beyond n-grams and the thesaurus.
 
-## Hallucination control
-- The prompt allows only two sources of truth: the documents and tool results.
-- If the answer is in neither (cafeteria menu, exchange programme), it must say the information is not available,
-  point to the helpline from `support_hours.txt`, and the source becomes `none`.
-- A tool that says "not found" is reported as is; the model must not substitute another ID.
-- Partial information is answered partially and the missing piece is named (e.g. scholarship with income but no 12th percentage).
+## Hallucination, ambiguity, safety
+- Only two sources of truth: retrieved excerpts and tool results. If neither has the answer, the model says so, points to the helpline,
+  and the source is `none`. A weak match triggers one more search before it gives up.
+- **The `source` field is validated in code:** a document counts only if its text was actually shown to the model in this run (retrieved
+  or found by `search_policy`), and a tool counts only if it was really executed. Invented citations are dropped.
+- Missing ID or vague question: the model asks a clarifying question instead of calling a tool or inventing an ID (source `none`).
+- `withdraw_application` changes data, so a code guard blocks it unless the query contains the ID, asks to withdraw, and is not
+  hypothetical ("if I withdraw...") or negated ("do not withdraw yet").
 
-## Ambiguity
-If a tool needs an ID or programme and the student did not give one, or the question is vague ("What is the status?"),
-the model asks a clarifying question instead of calling a tool, and the source is `none`. It must not invent IDs.
+## Evaluation and metrics
+**Ways to evaluate:** retrieval metrics; answer correctness (exact match or LLM judge); groundedness/faithfulness; routing accuracy;
+abstention on unanswerable questions; action safety; comparison against a no-retrieval baseline; human review.
 
-## Safety for actions
-`withdraw_application` changes data. A code-level guard (not only the prompt) blocks it unless the query contains the
-application ID, asks to withdraw, and is neither hypothetical ("if I withdraw...") nor negated ("do not withdraw yet").
-When blocked, the model gets a "not executed" result and answers from policy only, and the reasoning field says so.
+**Retrieval (offline, `eval_retrieval.py`, 55 developer-written questions: 49 answerable with a known gold document, 6 unanswerable)**
 
-## Evaluation
-Ways to evaluate: (1) source routing accuracy against `qna.csv`; (2) answer correctness by exact match; (3) answer
-correctness by an LLM judge; (4) a groundedness check that each fact appears in a document or tool result;
-(5) review of the tool-call log; (6) human review of a sample.
-**Tried:** (1) and (3), by `eval.py`. Results are written to `EVAL.md` when it is run (not filled in here until it has run).
-Offline unit tests (`tests/`) check the code paths without a model: source building, the withdraw guard, the calculator,
-tool errors, and the output shape.
+| Metric | What it measures |
+|---|---|
+| Hit@k | a gold document is among the top k documents |
+| MRR@5 | 1 / rank of the first gold document, averaged |
+| nDCG@5 | quality of the whole ranking (1.0 = perfect order) |
+| Recall@4 | share of gold documents found in the 4 chunks the agent receives |
+| Precision@4 | share of those 4 chunks that come from a gold document |
+| Context size | characters sent to the model vs all documents |
+| Abstention | unanswerable questions flagged "weak" / answerable ones wrongly flagged |
+
+Results (hybrid, the method used): Hit@1 0.92, Hit@3 1.00, MRR@5 0.95, nDCG@5 0.96, Recall@4 0.99, Precision@4 0.39 (a gold document
+rarely fills all 4 chunks, so the ceiling is below 1). On the 9 hard questions (typos, different wording) Hit@4 is 1.00 for the hybrid
+and the n-gram ranker but 0.89 for BM25 alone, which is where the hybrid helps. Retrieved context is 18% of the size of all documents.
+The weak-match flag caught 6/6 unanswerable questions and wrongly flagged 5/49 answerable ones.
+Full tables, including the BM25-only, n-gram-only and document-prior ablations, are in `RETRIEVAL_EVAL.md`.
+
+**End to end (`eval.py`, 20 practice questions):** source routing accuracy, retrieval hit, answer correctness and groundedness (both LLM
+judges), abstention on trick and ambiguous questions, and unsafe actions (must be 0); `--mode full` runs the same without retrieval for
+comparison. **Tried:** the retrieval evaluation above. The end-to-end numbers are not filled in here until `eval.py` has been run
+with the API key.
 
 ## Known limitations
-- Depends on the model following the prompt; the guards cover only the withdrawal and the source field.
-- The withdraw guard uses keyword patterns, so unusual wording could be blocked wrongly or missed.
-- When multiple documents apply, the source lists each one as `document: a.txt + document: b.txt`; the exact format
-  for that case is not defined in the brief.
-- Raising a ticket relies on the prompt only, not a code guard.
-- Needs network access and an API key at run time; each query is several model calls. Groq's free tier has token-per-minute
-  limits, so calls are retried with a wait when rate limited, which can make a run slower.
-- An open model such as Llama follows tool-call instructions less reliably than the largest models; the code retries malformed
-  tool calls and the guards limit the damage, but the answers should be reviewed.
-- Fees and policy are read from the documents; no handling of conflicting documents.
+- The retrieval question set was written by me, and I added thesaurus words after seeing misses, so the retrieval numbers are
+  optimistic for unseen questions. The abstention threshold (0.5) was chosen on only 6 unanswerable questions.
+- The thesaurus is hand-written and small; wording it does not cover relies on the n-gram ranker and the model's own `search_policy` queries.
+- Differences between the ranking methods are small on this tiny corpus (most are near the ceiling), so the hybrid's advantage is
+  shown mainly on the hard questions, which are only 9.
+- Depends on the model following the prompt; the code guards cover the withdrawal and the source field only.
+- The withdraw guard uses keyword patterns, so unusual wording could be blocked wrongly or missed. Raising a ticket relies on the prompt only.
+- Groq's free tier has token-per-minute limits, so calls are retried with a wait and a run can be slow. An open model follows tool
+  instructions less reliably than the largest models; malformed tool calls are retried and a failing model is replaced.
+- When several documents apply, the source lists each as `document: a.txt + document: b.txt`; the brief does not define that case.

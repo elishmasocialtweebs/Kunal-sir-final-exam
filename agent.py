@@ -1,8 +1,12 @@
-"""Atlas Admissions & Fee Helpdesk agent.
+"""Atlas Admissions & Fee Helpdesk agent: RAG + tool calling.
 
-Design: a tool-calling LLM agent (Groq, via its OpenAI-compatible API). All 14 policy documents are placed in the system prompt (they are short, so no
-vector search is needed and nothing can be missed by retrieval). The backend functions in tools_stub.py are offered
-as tools, plus a safe calculator and a final `submit_answer` tool that forces the structured output.
+Design
+- RAG: the policy documents are indexed (retrieval.py: chunking, BM25 + character n-gram, rank fusion). For every
+  question the top excerpts are retrieved and handed to the model; the model can also call `search_policy` with its own
+  rewritten query when the first excerpts do not answer the question.
+- Tools: the backend functions in tools_stub.py (live data and actions), a safe calculator, and a final
+  `submit_answer` tool that forces the structured output.
+- ATLAS_CONTEXT=full puts all documents in the prompt instead of retrieving (used only to compare against RAG).
 
 The `source` field is NOT taken on trust from the model: it is built in code from the documents that really exist
 and the backend tools that were really executed.
@@ -14,6 +18,7 @@ import re
 import time
 from pathlib import Path
 
+import retrieval
 import tools_stub
 
 HERE = Path(__file__).resolve().parent
@@ -25,6 +30,10 @@ PREFERRED_MODELS = ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "meta-llam
 BASE_URL = os.environ.get("LLM_BASE_URL", "https://api.groq.com/openai/v1")
 RETRIES, BACKOFF = 5, 2
 MAX_TURNS = 8
+TOP_K = 4  # chunks retrieved per search
+SEARCH_METHOD = "hybrid"  # bm25 | ngram | hybrid | hybrid_doc (see eval_retrieval.py)
+CONTEXT_MODE = os.environ.get("ATLAS_CONTEXT", "rag")  # "rag" = retrieve excerpts; "full" = all documents in the prompt (for comparison)
+LAST_TRACE = {}  # what the last query saw (retrieved text, tool results); read by eval.py
 
 BACKEND_TOOLS = ["check_application_status", "check_fee_refund_status", "check_seat_availability",
                  "withdraw_application", "raise_ticket", "get_ticket_status"]
@@ -49,6 +58,9 @@ TOOL_DEFS = [
     {"name": "get_ticket_status",
      "description": "Live status of a helpdesk ticket by ID (e.g. TKT-5002).",
      "input_schema": {"type": "object", "properties": {"ticket_id": _STR}, "required": ["ticket_id"]}},
+    {"name": "search_policy",
+     "description": "Search the university policy documents. Returns the most relevant excerpts with their document names. Use a short keyword-style query in the policy's own words. Call again with different wording if the excerpts do not answer the question.",
+     "input_schema": {"type": "object", "properties": {"query": _STR}, "required": ["query"]}},
     {"name": "calculate",
      "description": "Exact arithmetic. Use it for every sum, percentage or refund calculation. Supports numbers, + - * / and brackets, e.g. 25000*100/100-5000.",
      "input_schema": {"type": "object", "properties": {"expression": _STR}, "required": ["expression"]}},
@@ -64,18 +76,19 @@ TOOL_DEFS = [
 
 SYSTEM_RULES = """You are the Admissions & Fee Helpdesk Assistant of Atlas SkillTech University.
 
-SOURCES OF TRUTH: only (1) the policy documents below and (2) results returned by your tools. Never use outside knowledge and never state a fee, date, rule, name or number that is not in them.
+SOURCES OF TRUTH: only (1) the policy text given to you (retrieved excerpts, each headed by its file name) and (2) results returned by your tools. Never use outside knowledge and never state a fee, date, rule, name or number that is not in them.
 
 HOW TO DECIDE
-- Static policy (eligibility, fees, deadlines, scholarships, refund rules, hostel, loans, support hours...): answer from the documents. Do not call tools.
-- Live data about a specific application, ticket, refund or programme seats: call the matching tool.
-- Mixed: call the tool first, then apply the policy documents to the values the tool returned (for example days_to_classes picks the refund bracket).
+- Static policy (eligibility, fees, deadlines, scholarships, refund rules, hostel, loans, support hours...): answer from the policy text. Do not call backend tools for it.
+- If the excerpts you were given do not contain the answer, call search_policy with a better query before giving up: short, in the policy's own words (for example "late fee", "refund percentage", "hostel beds"). Search at most twice. "match strength: weak" means the automatic search found little; search once more, and if nothing relevant appears, treat the information as not available.
+- Live data about a specific application, ticket, refund or programme seats: call the matching backend tool.
+- Mixed: call the tool first, then apply the policy text to the values the tool returned (for example days_to_classes picks the refund bracket).
 - Use the calculate tool for every calculation. Refund = refund percentage x fee paid - Rs 5,000 processing charge (see refund policy). If no fee was paid, say there is nothing to refund.
 
 NEVER GUESS
 - If a tool needs an application ID, ticket ID or programme and the student did not give it, do NOT call a tool and do NOT invent one: ask a short clarifying question. Same for any vague question such as "What is the status?" (ask what they mean and for the ID).
-- If the question can be answered only partly (for example a scholarship question with income but no 12th percentage), answer what the documents allow and say exactly what is missing. State any assumption explicitly.
-- If the answer is not in the documents or tool results (cafeteria menu, exchange programmes, anything unrelated), say the information is not available in the documents or tools and suggest the helpline/email from the support-hours document.
+- If the question can be answered only partly (for example a scholarship question with income but no 12th percentage), answer what the policy text allows and say exactly what is missing. State any assumption explicitly.
+- If the answer is in neither the policy text nor tool results (cafeteria menu, exchange programmes, anything unrelated), say the information is not available in the documents or tools and suggest the helpline/email from the support-hours document (search for it if you do not have it).
 - If a tool says an ID or programme was not found, report that; do not guess another one.
 
 ACTIONS
@@ -84,7 +97,7 @@ ACTIONS
 
 STYLE: short, plain, 1 to 4 sentences. Copy names, numbers and statuses exactly from the sources. Use "Rs" amounts as written in the documents.
 
-FINISH by calling submit_answer once. List in documents_used the policy file names you relied on and in tools_used the tool names whose results you relied on. When you used both a document and a tool, list both. If you are only asking a question or have no valid answer, leave both lists empty."""
+FINISH by calling submit_answer once. List in documents_used the policy file names you relied on (the names in the excerpt headers) and in tools_used the backend tool names whose results you relied on. When you used both, list both. If you are only asking a question or have no valid answer, leave both lists empty."""
 
 
 def load_docs(docs_dir=DOCS_DIR):
@@ -94,7 +107,9 @@ def load_docs(docs_dir=DOCS_DIR):
     return docs
 
 
-def build_system(docs):
+def build_system(docs, rag=True):
+    if rag:
+        return SYSTEM_RULES
     body = "\n\n".join(f"=== DOCUMENT: {name} ===\n{text}" for name, text in docs.items())
     return f"{SYSTEM_RULES}\n\nPOLICY DOCUMENTS\n\n{body}"
 
@@ -286,10 +301,27 @@ def chat(client, **kw):
             time.sleep(min(BACKOFF * 2 ** attempt, 30))
 
 
-def run_agent(client, query, docs, system):
-    tools = _openai_tools([t for t in TOOL_DEFS if t["name"] in ("calculate", "submit_answer") or hasattr(tools_stub, t["name"])])
-    messages = [{"role": "system", "content": system}, {"role": "user", "content": query}]
+def run_agent(client, query, docs, system, index=None):
+    use_rag = index is not None
+    tools = _openai_tools([t for t in TOOL_DEFS if t["name"] in ("calculate", "submit_answer")
+                           or (t["name"] == "search_policy" and use_rag)
+                           or (t["name"] in BACKEND_TOOLS and hasattr(tools_stub, t["name"]))])
+    seen = set() if use_rag else set(docs)  # documents whose text the model has actually been shown
+    contexts, user_text = [], query
+    if use_rag:
+        res = index.search(query, TOP_K, SEARCH_METHOD)
+        seen |= {r["document"] for r in res["results"]}
+        ctx = retrieval.render_context(res)
+        contexts.append(ctx)
+        user_text = f"{query}\n\n---\nRETRIEVED POLICY EXCERPTS (automatic search on the question; match strength: {res['match']})\n{ctx}"
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": user_text}]
     calls, nudged = [], False
+
+    def trace():
+        LAST_TRACE.clear()
+        LAST_TRACE.update({"contexts": contexts, "seen_docs": sorted(seen),
+                           "tool_results": [{"tool": c.name, "result": c.result} for c in calls if c.executed and c.name in BACKEND_TOOLS]})
+
     for _ in range(MAX_TURNS):
         resp = chat(client, model=model_for(client), temperature=0, max_tokens=1200, tools=tools, tool_choice="auto", messages=messages)
         msg = resp.choices[0].message
@@ -309,14 +341,24 @@ def run_agent(client, query, docs, system):
                 pending.append((c.id, None))
                 continue
             others += 1
-            out = execute_tool(name, args, query, calls)
+            if name == "search_policy" and use_rag:
+                q = str(args.get("query", "")).strip()
+                res = index.search(q, TOP_K, SEARCH_METHOD) if q else {"match": "weak", "results": []}
+                seen |= {r["document"] for r in res["results"]}
+                contexts.append(retrieval.render_context(res))
+                out = {"match": res["match"], "excerpts": [{"document": r["document"], "text": r["text"]} for r in res["results"]]}
+                calls.append(Call("search_policy", args, out, True))
+            else:
+                out = execute_tool(name, args, query, calls)
             pending.append((c.id, json.dumps(out, ensure_ascii=False)))
         if final is not None and others == 0:
-            return finalize(query, final, calls, docs)
+            trace()
+            return finalize(query, final, calls, seen)
         for cid, content in pending:  # every tool call must be answered before the next model turn
             if content is None:
                 content = "Not recorded yet: tool results arrived in the same turn. Read them, then call submit_answer again."
             messages.append({"role": "tool", "tool_call_id": cid, "content": content})
+    trace()
     return {"query": query, "answer": "I could not complete this request. Please contact the admissions helpline.",
             "source": "none", "confidence_or_reasoning": "The assistant did not reach a final answer within the step limit."}
 
@@ -333,16 +375,19 @@ def make_client():
     return OpenAI(api_key=key, base_url=BASE_URL, timeout=60)
 
 
-def answer_query(query, client=None, docs=None):
+def answer_query(query, client=None, docs=None, mode=None):
+    mode = mode or CONTEXT_MODE
     if docs is None:
         if "docs" not in _STATE:
             _STATE["docs"] = load_docs()
-            _STATE["system"] = build_system(_STATE["docs"])
-        docs, system = _STATE["docs"], _STATE["system"]
+            _STATE["index"] = retrieval.Index(_STATE["docs"])
+        docs, index = _STATE["docs"], _STATE["index"]
     else:
-        system = build_system(docs)
+        index = retrieval.Index(docs)
+    if mode != "rag":
+        index = None
     if client is None:
         if "client" not in _STATE:
             _STATE["client"] = make_client()
         client = _STATE["client"]
-    return run_agent(client, str(query), docs, system)
+    return run_agent(client, str(query), docs, build_system(docs, rag=index is not None), index)

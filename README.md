@@ -1,7 +1,7 @@
 # Smart Admissions & Fee Helpdesk Assistant (Atlas SkillTech University)
 
-A tool-calling LLM agent that answers admissions and fee questions from the policy documents and the backend
-functions in `tools_stub.py`, and returns the required JSON for every query.
+A RAG + tool-calling agent. Policy questions are answered from retrieved excerpts of the policy documents; live questions
+and actions go through the backend functions in `tools_stub.py`. Every query returns the required JSON.
 
 ## Run
 
@@ -14,22 +14,41 @@ python run.py --queries queries.json --out results.json
 `queries.json` is a JSON list of question strings. `results.json` gets one object per query, in the same order:
 `query`, `answer`, `source`, `confidence_or_reasoning`.
 
-Model: chosen automatically from the models your Groq account offers (prefers `openai/gpt-oss-120b`, then Llama 3.3 70B). Optional environment variables: `ATLAS_MODEL` (another Groq model),
-`LLM_BASE_URL` (any other OpenAI-compatible provider, with its key in `LLM_API_KEY`).
+Model: chosen automatically from the models your Groq account offers (prefers `openai/gpt-oss-120b`).
+Optional environment variables: `ATLAS_MODEL` (a specific model), `LLM_BASE_URL` + `LLM_API_KEY` (another OpenAI-compatible
+provider), `ATLAS_CONTEXT=full` (put all documents in the prompt instead of retrieving; only for comparison).
+
+## How it works
+
+```
+question -> hybrid retrieval (retrieval.py) -> top excerpts + question -> LLM agent <-> tools -> submit_answer -> source check -> JSON
+                                                   ^ the agent can also call search_policy with its own rewritten query
+```
 
 ## Files
 
 | File | Purpose |
 |---|---|
 | `run.py` | Command line and output file (as in the starter) |
-| `agent.py` | The agent: prompt, tools, safety guard, source building |
+| `agent.py` | The agent: prompt, tools, search tool, safety guard, source validation |
+| `retrieval.py` | Chunking, BM25 + character n-gram ranking, rank fusion, span merging, match strength |
 | `tools_stub.py` | Mock backend (the examiner uses their own copy; nothing here depends on edits to it) |
 | `docs/` | The 14 policy files |
 | `qna.csv` | Practice questions with expected answers |
+| `retrieval_eval.csv`, `eval_retrieval.py` | Retrieval evaluation set and script (offline, no key); writes `RETRIEVAL_EVAL.md` |
+| `eval.py` | End-to-end evaluation (needs the key); writes `EVAL.md` |
+| `tests/` | Offline tests with a scripted fake model (no API key needed) |
 | `app.py`, `static/index.html` | Optional web front end |
-| `eval.py` | Evaluation: source routing accuracy + LLM judge (`python eval.py`) |
-| `tests/test_agent.py` | Offline tests with a scripted fake model (no API key needed) |
-| `WRITEUP.md` | Architecture, hallucination and ambiguity handling, limitations |
+| `WRITEUP.md` | Architecture, retrieval strategy, evaluation metrics, limitations |
+
+## Evaluate and test
+
+```bash
+python eval_retrieval.py                    # retrieval metrics, offline
+python eval.py                              # end to end, needs the key
+python eval.py --mode full                  # same, without retrieval (all documents in the prompt), for comparison
+python -m unittest discover -s tests -v     # offline tests
+```
 
 ## Front end (optional)
 
@@ -37,12 +56,5 @@ Model: chosen automatically from the models your Groq account offers (prefers `o
 python app.py        # then open http://127.0.0.1:8000 (another port: python app.py --port 8765)
 ```
 
-A small web page that asks the same agent. It uses only the standard library, listens on this computer only, and the API key
-stays on the server side. Not needed for the exam command (`run.py`).
-
-## Test
-
-```bash
-python -m unittest discover -s tests -v     # offline, no key needed
-python eval.py                              # needs the API key; writes EVAL.md
-```
+A small web page that asks the same agent. Standard library only, local only, the API key stays on the server side.
+Not needed for the exam command (`run.py`).

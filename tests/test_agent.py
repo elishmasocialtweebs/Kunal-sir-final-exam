@@ -150,6 +150,39 @@ class AgentFlows(Base):
         self.assertEqual(set(r), {"query", "answer", "source", "confidence_or_reasoning"})
 
 
+class Rag(Base):
+    def test_rag_prompt_has_no_full_documents_but_the_user_message_has_excerpts(self):
+        r, fake = ask("What is the yearly tuition for BBA?", [[submit("Rs 1,20,000.", ["fee_structure.txt"])]])
+        system, user = fake.sent[0][0]["content"], fake.sent[0][1]["content"]
+        self.assertNotIn("=== DOCUMENT:", system)
+        self.assertIn("RETRIEVED POLICY EXCERPTS", user)
+        self.assertIn("[fee_structure.txt]", user)
+        self.assertNotIn("[hostel_admission.txt]", user)  # only relevant text is sent
+
+    def test_full_mode_puts_all_documents_in_the_prompt(self):
+        fake = Fake([[submit("ok", ["fee_structure.txt"])]])
+        agent.answer_query("What is the yearly tuition for BBA?", client=fake, docs=DOCS, mode="full")
+        self.assertIn("=== DOCUMENT: hostel_admission.txt", fake.sent[0][0]["content"])
+        self.assertNotIn("RETRIEVED POLICY EXCERPTS", fake.sent[0][1]["content"])
+
+    def test_a_document_the_model_never_saw_cannot_be_cited(self):
+        r, _ = ask("What is the yearly tuition for BBA?", [[submit("x", ["counselling_slots.txt"])]])
+        self.assertEqual(r["source"], "none")
+
+    def test_search_policy_retrieves_more_and_makes_a_document_citable(self):
+        r, fake = ask("zzzz qqqq", [
+            [tool("search_policy", {"query": "late fee"})],
+            [submit("Rs 500 per day, capped at Rs 10,000.", ["fee_payment_installments.txt"], ["search_policy"])]])
+        found = json.loads(fake.sent[1][-1]["content"])
+        self.assertIn("fee_payment_installments.txt", [e["document"] for e in found["excerpts"]])
+        self.assertEqual(r["source"], "document: fee_payment_installments.txt")  # search_policy is not a source itself
+
+    def test_trace_records_what_the_model_saw(self):
+        ask("What is the yearly tuition for BBA?", [[submit("Rs 1,20,000.", ["fee_structure.txt"])]])
+        self.assertIn("fee_structure.txt", agent.LAST_TRACE["seen_docs"])
+        self.assertTrue(agent.LAST_TRACE["contexts"])
+
+
 class Retries(Base):
     def setUp(self):
         super().setUp()

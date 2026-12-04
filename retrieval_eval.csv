@@ -1,0 +1,56 @@
+query,gold_docs,kind
+What is the minimum 12th percentage for B.Tech and which exams are accepted?,admission_eligibility.txt,plain
+Do I need maths to apply for BCA?,admission_eligibility.txt,plain
+Is there an age limit for applicants?,admission_eligibility.txt,plain
+Can final year students apply for MBA?,admission_eligibility.txt,plain
+When does round 2 close?,application_deadlines.txt,plain
+When do classes start?,application_deadlines.txt,plain
+What happens to admissions after round 3?,application_deadlines.txt,plain
+How much is the application fee?,application_process.txt,plain
+Can I get my application fee back if I change my mind?,application_process.txt;refund_withdrawal_policy.txt,plain
+How long do I have to pay the seat confirmation fee after the offer letter?,application_process.txt,plain
+How long does application review take?,application_process.txt,plain
+What file format and size are allowed for uploading documents?,document_verification.txt,plain
+When do I need to show my original documents?,document_verification.txt,plain
+Is a migration certificate required?,document_verification.txt,plain
+What is the late fee for paying tuition after the due date?,fee_payment_installments.txt,plain
+Which payment modes are accepted and can I pay cash?,fee_payment_installments.txt,plain
+By what date is the first instalment due?,fee_payment_installments.txt,plain
+What is the yearly tuition for BBA?,fee_structure.txt,plain
+How much will an AC hostel room cost per year?,fee_structure.txt,plain
+What is the caution money and is it refundable?,fee_structure.txt,plain
+Will the fees go up next year?,fee_structure.txt,plain
+My family income is Rs 2.5 lakh. Do I get any scholarship?,scholarships.txt,plain
+What 12th percentage do I need for a 50% tuition waiver?,scholarships.txt,plain
+Does the merit scholarship continue every year?,scholarships.txt,plain
+How many hostel beds are there and what if they are full?,hostel_admission.txt,plain
+Are there separate hostels for boys and girls?,hostel_admission.txt,plain
+What are the MBA fees for international students?,international_students.txt,plain
+Which documents does an international student need?,international_students.txt,plain
+Who can take lateral entry into B.Tech?,lateral_entry.txt,plain
+What share of seats is reserved for lateral entry?,lateral_entry.txt,plain
+How much refund do I get if I withdraw 10 days before classes start?,refund_withdrawal_policy.txt,plain
+What is the processing charge on a refund and how long does the refund take?,refund_withdrawal_policy.txt,plain
+Can I withdraw after classes begin?,refund_withdrawal_policy.txt,plain
+Does the university have tie-ups with banks for education loans?,education_loan.txt,plain
+Can I get a bonafide certificate for my loan?,education_loan.txt,plain
+If I have a bank sanction letter can I delay my first instalment?,education_loan.txt,plain
+How long is a counselling session and can I reschedule?,counselling_slots.txt,plain
+How early can I book a counselling slot?,counselling_slots.txt,plain
+Is the admissions helpdesk open on Sundays?,support_hours.txt,plain
+What is the helpline number and email?,support_hours.txt,plain
+wat is the fess for bba,fee_structure.txt,hard
+cancel my seat and get money back,refund_withdrawal_policy.txt,hard
+dorm accommodation cost,fee_structure.txt;hostel_admission.txt,hard
+when is the last date to apply,application_deadlines.txt,hard
+how do I apply step by step,application_process.txt,hard
+installment penalty if I pay late,fee_payment_installments.txt,hard
+scholorship for low income family,scholarships.txt,hard
+can a diploma holder join second year,lateral_entry.txt,hard
+visa letter for foreign students,international_students.txt,hard
+What is on the cafeteria menu this week?,,unanswerable
+Does Atlas have a student exchange programme with Germany?,,unanswerable
+What is the average placement package?,,unanswerable
+What is the campus wifi password?,,unanswerable
+Who is the vice chancellor of Atlas?,,unanswerable
+Is there a cricket team at the university?,,unanswerable
