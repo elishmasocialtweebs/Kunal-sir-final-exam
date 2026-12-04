@@ -26,6 +26,31 @@ question -> hybrid retrieval -> top excerpts -> LLM agent <-> backend tools / ca
 - **Why not embeddings:** Groq has no embedding endpoint, the corpus is 14 short files, and a lexical hybrid is free, offline,
   deterministic and easy to explain. The cost: no true semantic matching beyond n-grams and the thesaurus.
 
+## Why this design (and what would prove it)
+| Alternative | Why not |
+|---|---|
+| All documents in the prompt, no retrieval | Works at 14 files, but every question pays for the whole policy set (about 5.5x the tokens here), which costs latency, and it stops working as documents grow. It is kept as `ATLAS_CONTEXT=full` for comparison. |
+| RAG only, no tools | Cannot answer live questions (application status, seats, tickets) or take actions. |
+| Tools only, no retrieval | Policy answers would come from model memory, which is exactly what the exam calls hallucination. |
+| Fine-tuned model | Cannot know live values, goes stale when policy changes, and cannot show where an answer came from. |
+This design fits the three kinds of question in the brief (policy, live data, both) and keeps every answer traceable to a document or a tool.
+It is justified, not proven "best": the experiment that settles it is `python eval.py` against `python eval.py --mode full`, comparing
+correctness, groundedness, latency and tokens.
+
+## Latency and time to first token (TTFT) in an agentic system
+- **Latency** is the time to the final answer. In an agent it is a sum: retrieval + every model call + every tool call + retries and waits on
+  rate limits. Each extra step is another network round trip, so latency grows with the number of steps.
+- **TTFT** is the time until the first output token arrives; it matters for streamed chat. In an agent, tool-call steps produce no text the
+  user can read, so the user-visible TTFT is roughly the whole latency unless the final answer is streamed. Here the final answer is
+  produced through a `submit_answer` tool call and is not streamed, so I report both measures separately: end-to-end latency, and a
+  true TTFT of the first (streamed) model call, measured by `python eval.py --ttft` (one extra call per question).
+- **What keeps latency down:** the first retrieval runs before the model call (about 1 ms), so a pure policy question needs one model call
+  instead of two or more; the prompt carries only about 18% of the policy text, so fewer tokens to read; the calculator and tools run
+  in-process.
+- **What I did not do:** stream the final answer, cache answers, run tool calls in parallel, or route easy questions to a smaller model.
+- `eval.py` reports mean, p50 and p95 latency, the split between retrieval, model calls and tools, model and tool calls per question, and
+  tokens. The web page shows the time and model calls under each answer. No real-model numbers are recorded here yet.
+
 ## Hallucination, ambiguity, safety
 - Only two sources of truth: retrieved excerpts and tool results. If neither has the answer, the model says so, points to the helpline,
   and the source is `none`. A weak match triggers one more search before it gives up.
@@ -37,7 +62,7 @@ question -> hybrid retrieval -> top excerpts -> LLM agent <-> backend tools / ca
 
 ## Evaluation and metrics
 **Ways to evaluate:** retrieval metrics; answer correctness (exact match or LLM judge); groundedness/faithfulness; routing accuracy;
-abstention on unanswerable questions; action safety; comparison against a no-retrieval baseline; human review.
+abstention on unanswerable questions; action safety; comparison against a no-retrieval baseline; latency, TTFT, steps and tokens; human review.
 
 **Retrieval (offline, `eval_retrieval.py`, 55 developer-written questions: 49 answerable with a known gold document, 6 unanswerable)**
 
@@ -58,8 +83,8 @@ The weak-match flag caught 6/6 unanswerable questions and wrongly flagged 5/49 a
 Full tables, including the BM25-only, n-gram-only and document-prior ablations, are in `RETRIEVAL_EVAL.md`.
 
 **End to end (`eval.py`, 20 practice questions):** source routing accuracy, retrieval hit, answer correctness and groundedness (both LLM
-judges), abstention on trick and ambiguous questions, and unsafe actions (must be 0); `--mode full` runs the same without retrieval for
-comparison. **Tried:** the retrieval evaluation above. The end-to-end numbers are not filled in here until `eval.py` has been run
+judges), abstention on trick and ambiguous questions, and unsafe actions (must be 0), plus latency and cost (see above); `--mode full` runs the same without retrieval for
+comparison. Already measured, because it does not need the model: the expected document was retrieved for 12 of 12 practice questions that need one. **Tried:** the retrieval evaluation above. The end-to-end numbers are not filled in here until `eval.py` has been run
 with the API key.
 
 ## Known limitations

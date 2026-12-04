@@ -47,6 +47,7 @@ question -> hybrid retrieval (retrieval.py) -> top excerpts + question -> LLM ag
 python eval_retrieval.py                    # retrieval metrics, offline
 python eval.py                              # end to end, needs the key
 python eval.py --mode full                  # same, without retrieval (all documents in the prompt), for comparison
+python eval.py --ttft                       # also measure true time to first token
 python -m unittest discover -s tests -v     # offline tests
 ```
 

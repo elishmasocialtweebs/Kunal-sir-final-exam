@@ -37,12 +37,13 @@ class AppTests(unittest.TestCase):
     def test_page_is_served(self):
         with request.urlopen(self.base + "/") as r:
             html = r.read().decode()
-        self.assertIn("Atlas Helpdesk", html)
+        self.assertIn("Atlas Admissions Helpdesk", html)
 
     def test_ask_returns_the_agent_result(self):
         code, body = self.post({"query": "What is the yearly tuition for BBA?"})
         self.assertEqual(code, 200)
-        self.assertEqual(set(body), {"query", "answer", "source", "confidence_or_reasoning"})
+        self.assertTrue({"query", "answer", "source", "confidence_or_reasoning"} <= set(body))
+        self.assertEqual(set(body["timing"]), {"total_s", "llm_calls"})  # the page shows the latency
 
     def test_bad_requests_are_rejected(self):
         self.assertEqual(self.post({"query": "   "})[0], 400)

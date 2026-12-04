@@ -183,6 +183,50 @@ class Rag(Base):
         self.assertTrue(agent.LAST_TRACE["contexts"])
 
 
+class Timing(Base):
+    def test_timing_is_recorded(self):
+        ask("How many BCA seats?", [[tool("check_seat_availability", {"program": "BCA"})],
+                                    [submit("15 seats.", [], ["check_seat_availability"])]])
+        tm = agent.LAST_TRACE["timing"]
+        self.assertEqual(tm["llm_calls"], 2)
+        self.assertEqual(tm["tool_calls"], 1)
+        for k in ("total_s", "llm_s", "tool_s", "retrieval_s", "first_response_s", "prompt_tokens"):
+            self.assertIn(k, tm)
+        self.assertGreaterEqual(tm["total_s"], tm["llm_s"])
+
+    def test_token_usage_is_summed_when_the_provider_reports_it(self):
+        class WithUsage(Fake):
+            def create(self, **kw):
+                r = super().create(**kw)
+                r.usage = NS(prompt_tokens=100, completion_tokens=7)
+                return r
+        fake = WithUsage([[tool("check_seat_availability", {"program": "BCA"})], [submit("ok", [], ["check_seat_availability"])]])
+        agent.answer_query("How many BCA seats?", client=fake, docs=DOCS)
+        self.assertEqual(agent.LAST_TRACE["timing"]["prompt_tokens"], 200)
+        self.assertEqual(agent.LAST_TRACE["timing"]["completion_tokens"], 14)
+
+    def test_ttft_stops_at_the_first_output(self):
+        class Streamer:
+            def __init__(self):
+                self.chat = self; self.completions = self; self.closed = False
+                self.chunks = [NS(choices=[NS(delta=NS(content=None, tool_calls=None))]),
+                               NS(choices=[NS(delta=NS(content="Hi", tool_calls=None))]),
+                               NS(choices=[NS(delta=NS(content="!", tool_calls=None))])]
+
+            def create(self, **kw):
+                assert kw["stream"] is True
+                outer = self
+                class S:
+                    def __iter__(s): return iter(outer.chunks)
+                    def close(s): outer.closed = True
+                return S()
+        s = Streamer()
+        v = agent.measure_ttft("What is the yearly tuition for BBA?", client=s)
+        self.assertIsNotNone(v)
+        self.assertGreaterEqual(v, 0)
+        self.assertTrue(s.closed)
+
+
 class Retries(Base):
     def setUp(self):
         super().setUp()

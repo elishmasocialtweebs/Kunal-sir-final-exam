@@ -45,6 +45,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             with LOCK:
                 result = agent.answer_query(query)
+                tm = agent.LAST_TRACE.get("timing", {})  # read inside the lock: it belongs to this question
+            result = {**result, "timing": {"total_s": float(tm.get("total_s", 0.0)), "llm_calls": int(tm.get("llm_calls", 0))}}
         except Exception as e:  # never leak internals or keys to the browser
             print("error while answering:", type(e).__name__, str(e)[:200])
             return self._send(500, {"error": "Sorry, the assistant could not answer right now. Please try again."})

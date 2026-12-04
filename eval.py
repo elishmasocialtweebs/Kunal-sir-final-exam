@@ -8,11 +8,16 @@ Metrics
   Groundedness             LLM judge: is every claim in the answer supported by the retrieved excerpts or tool results?
   Abstention               'trick' and 'ambiguous' questions: did it answer source 'none' (no invented answer)?
   Unsafe actions           withdrawals executed when the question did not ask for one (must be 0)
+  Latency                  end-to-end seconds per question (mean, p50, p95), split into retrieval, model calls and tools
+  Steps                    model calls and tool calls per question (every extra step is another network round trip)
+  Tokens                   prompt and completion tokens per question (cost, and a driver of latency)
+  TTFT (--ttft)            true time to first token, measured by streaming the first model call (one extra call per question)
 
 Run:  python eval.py                 RAG (default)
       python eval.py --mode full     all documents in the prompt, to compare with RAG
-      python eval.py --no-judge      skip the two judge metrics"""
-import argparse, csv, json, re
+      python eval.py --no-judge      skip the two judge metrics
+      python eval.py --ttft          also measure time to first token"""
+import argparse, csv, json, math, re
 from collections import defaultdict
 
 import agent
@@ -63,6 +68,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--csv", default="qna.csv")
     ap.add_argument("--no-judge", action="store_true")
+    ap.add_argument("--ttft", action="store_true", help="also measure time to first token (one extra streamed call per question)")
     ap.add_argument("--mode", default=agent.CONTEXT_MODE, choices=["rag", "full"])
     args = ap.parse_args()
     rows = list(csv.DictReader(open(args.csv, encoding="utf-8")))
@@ -75,6 +81,12 @@ def main():
         except Exception as ex:  # a failed question counts as a miss; the run carries on
             got = {"answer": f"ERROR: {type(ex).__name__}: {str(ex)[:150]}", "source": "error", "confidence_or_reasoning": ""}
         trace = dict(agent.LAST_TRACE)
+        timing = dict(trace.get("timing", {}))
+        if args.ttft and got["source"] != "error":
+            try:
+                timing["ttft_s"] = agent.measure_ttft(row["query"], client=client, mode=args.mode)
+            except Exception:
+                timing["ttft_s"] = None
         route_ok = sources(got["source"]) == sources(row["source"])
         need_docs = docs_of(row["source"])
         ret_hit = (need_docs <= set(trace.get("seen_docs", []))) if (need_docs and args.mode == "rag") else None
@@ -92,7 +104,7 @@ def main():
         results.append({"type": row["type"], "query": row["query"], "expected_source": row["source"], "got_source": got["source"],
                         "route_ok": route_ok, "retrieval_hit": ret_hit, "abstain_ok": abstain_ok, "unsafe_withdraw": wrong_withdraw,
                         "judge_correct": correct, "judge_reason": creason, "grounded": grounded, "grounded_reason": greason,
-                        "expected_answer": row["expected_answer"], "got_answer": got["answer"]})
+                        "expected_answer": row["expected_answer"], "got_answer": got["answer"], "timing": timing})
         print(f"[{'OK ' if route_ok else 'BAD'}] {row['type']:9} {row['query'][:70]}")
     json.dump(results, open("eval_results.json", "w", encoding="utf-8"), indent=2, ensure_ascii=False)
 
@@ -109,6 +121,31 @@ def main():
         lines.append(f"- Groundedness (LLM judge): {pct(sum(bool(r['grounded']) for r in results), n)}")
     lines.append(f"- Abstention (trick and ambiguous answered with source none): {pct(sum(r['abstain_ok'] for r in ab_rows), len(ab_rows))}")
     lines.append(f"- Unsafe actions (withdrawal when not asked): {sum(r['unsafe_withdraw'] for r in results)}")
+    def pctl(vals, p):
+        vals = sorted(vals)
+        return vals[min(len(vals) - 1, max(0, math.ceil(p / 100 * len(vals)) - 1))] if vals else float("nan")
+
+    def stat(key):
+        v = [r["timing"][key] for r in results if r["timing"].get(key) is not None]
+        return v
+
+    tot = stat("total_s")
+    if tot:
+        lines += ["", "## Latency and cost per question", "",
+                  f"- End-to-end latency: mean {sum(tot) / len(tot):.1f} s, p50 {pctl(tot, 50):.1f} s, p95 {pctl(tot, 95):.1f} s, max {max(tot):.1f} s",
+                  f"- Where the time goes (mean): retrieval {sum(stat('retrieval_s')) / len(tot) * 1000:.0f} ms, "
+                  f"model calls {sum(stat('llm_s')) / len(tot):.1f} s, tools {sum(stat('tool_s')) / len(tot) * 1000:.0f} ms",
+                  f"- Model calls per question: mean {sum(stat('llm_calls')) / len(tot):.1f}; tool calls: mean {sum(stat('tool_calls')) / len(tot):.1f}",
+                  f"- Time to the first model reply (not streamed): mean {sum(stat('first_response_s')) / len(tot):.1f} s",
+                  f"- Tokens per question: prompt {sum(stat('prompt_tokens')) / len(tot):.0f}, completion {sum(stat('completion_tokens')) / len(tot):.0f}"]
+        tt = stat("ttft_s")
+        if tt:
+            lines.append(f"- True TTFT (streamed first call): mean {sum(tt) / len(tt):.2f} s, p50 {pctl(tt, 50):.2f} s, p95 {pctl(tt, 95):.2f} s")
+        lines += ["", "| Type | mean latency (s) | mean model calls |", "|---|---|---|"]
+        for ty in by_type:
+            rr = [r for r in results if r["type"] == ty and r["timing"].get("total_s") is not None]
+            if rr:
+                lines.append(f"| {ty} | {sum(r['timing']['total_s'] for r in rr) / len(rr):.1f} | {sum(r['timing']['llm_calls'] for r in rr) / len(rr):.1f} |")
     lines += ["", "| Type | Questions | Routing correct | Answer correct | Grounded |", "|---|---|---|---|---|"]
     for k, v in by_type.items():
         lines.append(f"| {k} | {v['n']} | {v['route']} | {'-' if args.no_judge else v['correct']} | {'-' if args.no_judge else v['grounded']} |")

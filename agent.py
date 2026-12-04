@@ -301,7 +301,8 @@ def chat(client, **kw):
             time.sleep(min(BACKOFF * 2 ** attempt, 30))
 
 
-def run_agent(client, query, docs, system, index=None):
+def _start(query, docs, index):
+    """Tools, documents shown, retrieved text and the user message for the first model call."""
     use_rag = index is not None
     tools = _openai_tools([t for t in TOOL_DEFS if t["name"] in ("calculate", "submit_answer")
                            or (t["name"] == "search_policy" and use_rag)
@@ -314,16 +315,38 @@ def run_agent(client, query, docs, system, index=None):
         ctx = retrieval.render_context(res)
         contexts.append(ctx)
         user_text = f"{query}\n\n---\nRETRIEVED POLICY EXCERPTS (automatic search on the question; match strength: {res['match']})\n{ctx}"
+    return tools, seen, contexts, user_text
+
+
+def run_agent(client, query, docs, system, index=None):
+    use_rag = index is not None
+    t0 = time.perf_counter()
+    tools, seen, contexts, user_text = _start(query, docs, index)
+    retrieval_s = time.perf_counter() - t0
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user_text}]
     calls, nudged = [], False
+    tm = {"retrieval_s": retrieval_s, "llm_s": 0.0, "tool_s": 0.0, "llm_calls": 0, "first_response_s": None,
+          "prompt_tokens": 0, "completion_tokens": 0}
 
     def trace():
+        tm2 = {k: (round(v, 3) if isinstance(v, float) else v) for k, v in tm.items()}
+        tm2["total_s"] = round(time.perf_counter() - t0, 3)
+        tm2["tool_calls"] = sum(1 for c in calls if c.name in BACKEND_TOOLS)
         LAST_TRACE.clear()
-        LAST_TRACE.update({"contexts": contexts, "seen_docs": sorted(seen),
+        LAST_TRACE.update({"contexts": contexts, "seen_docs": sorted(seen), "timing": tm2,
                            "tool_results": [{"tool": c.name, "result": c.result} for c in calls if c.executed and c.name in BACKEND_TOOLS]})
 
     for _ in range(MAX_TURNS):
+        t1 = time.perf_counter()
         resp = chat(client, model=model_for(client), temperature=0, max_tokens=1200, tools=tools, tool_choice="auto", messages=messages)
+        dt = time.perf_counter() - t1
+        tm["llm_s"] += dt
+        tm["llm_calls"] += 1
+        if tm["first_response_s"] is None:
+            tm["first_response_s"] = dt  # time until the model's first reply arrived (not streamed, so not a true TTFT)
+        usage = getattr(resp, "usage", None)
+        tm["prompt_tokens"] += getattr(usage, "prompt_tokens", 0) or 0
+        tm["completion_tokens"] += getattr(usage, "completion_tokens", 0) or 0
         msg = resp.choices[0].message
         messages.append(_assistant_dict(msg))
         uses = msg.tool_calls or []
@@ -341,6 +364,7 @@ def run_agent(client, query, docs, system, index=None):
                 pending.append((c.id, None))
                 continue
             others += 1
+            t2 = time.perf_counter()
             if name == "search_policy" and use_rag:
                 q = str(args.get("query", "")).strip()
                 res = index.search(q, TOP_K, SEARCH_METHOD) if q else {"match": "weak", "results": []}
@@ -350,6 +374,7 @@ def run_agent(client, query, docs, system, index=None):
                 calls.append(Call("search_policy", args, out, True))
             else:
                 out = execute_tool(name, args, query, calls)
+            tm["tool_s"] += time.perf_counter() - t2
             pending.append((c.id, json.dumps(out, ensure_ascii=False)))
         if final is not None and others == 0:
             trace()
@@ -375,19 +400,48 @@ def make_client():
     return OpenAI(api_key=key, base_url=BASE_URL, timeout=60)
 
 
-def answer_query(query, client=None, docs=None, mode=None):
+def _corpus(mode=None):
     mode = mode or CONTEXT_MODE
-    if docs is None:
-        if "docs" not in _STATE:
-            _STATE["docs"] = load_docs()
-            _STATE["index"] = retrieval.Index(_STATE["docs"])
-        docs, index = _STATE["docs"], _STATE["index"]
-    else:
-        index = retrieval.Index(docs)
-    if mode != "rag":
-        index = None
+    if "docs" not in _STATE:
+        _STATE["docs"] = load_docs()
+        _STATE["index"] = retrieval.Index(_STATE["docs"])
+    return _STATE["docs"], (_STATE["index"] if mode == "rag" else None)
+
+
+def _client(client):
     if client is None:
         if "client" not in _STATE:
             _STATE["client"] = make_client()
         client = _STATE["client"]
-    return run_agent(client, str(query), docs, build_system(docs, rag=index is not None), index)
+    return client
+
+
+def answer_query(query, client=None, docs=None, mode=None):
+    mode = mode or CONTEXT_MODE
+    if docs is None:
+        docs, index = _corpus(mode)
+    else:
+        index = retrieval.Index(docs) if mode == "rag" else None
+    return run_agent(_client(client), str(query), docs, build_system(docs, rag=index is not None), index)
+
+
+def measure_ttft(query, client=None, mode=None):
+    """True time to first token: stream the FIRST model call of this question and stop at the first piece of output
+    (text or the start of a tool call). Costs one extra model call, so it is used by eval.py only. Returns seconds or None."""
+    client = _client(client)
+    docs, index = _corpus(mode)
+    tools, _, _, user_text = _start(str(query), docs, index)
+    messages = [{"role": "system", "content": build_system(docs, rag=index is not None)}, {"role": "user", "content": user_text}]
+    t = time.perf_counter()
+    stream = client.chat.completions.create(model=model_for(client), temperature=0, max_tokens=1200, tools=tools,
+                                            tool_choice="auto", messages=messages, stream=True)
+    try:
+        for chunk in stream:
+            d = chunk.choices[0].delta if getattr(chunk, "choices", None) else None
+            if d is not None and (getattr(d, "content", None) or getattr(d, "tool_calls", None)):
+                return time.perf_counter() - t
+    finally:
+        close = getattr(stream, "close", None)
+        if close:
+            close()
+    return None
