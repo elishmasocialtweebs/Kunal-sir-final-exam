@@ -2,86 +2,114 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Atlas Admissions Helpdesk</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Atlas Helpdesk</title>
 <style>
-  :root { --bg:#f4f7f8; --card:#fff; --ink:#14282b; --muted:#5b6e72; --line:#dbe4e6; --brand:#0f766e; --brand-d:#0b5953;
-          --doc:#1d4ed8; --doc-bg:#e6eeff; --tool:#15803d; --tool-bg:#e3f5e9; --mix:#7e22ce; --mix-bg:#f1e6fb; --none:#52606d; --none-bg:#e9edf1; }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg:#0e1a1c; --card:#152427; --ink:#e6f0f1; --muted:#93a8ac; --line:#26393c; --brand:#2dd4bf; --brand-d:#5eead4;
-            --doc:#93b4ff; --doc-bg:#1b2a4d; --tool:#86e0a3; --tool-bg:#173826; --mix:#d8b4fe; --mix-bg:#2f1f45; --none:#b4c0cb; --none-bg:#222f36; }
+  :root {
+    --bg:#fafaf9; --surface:#ffffff; --ink:#18181b; --muted:#71717a; --line:#e7e5e4; --soft:#f4f4f2;
+    --accent:#0f766e; --accent-ink:#ffffff; --err:#b42318;
   }
-  * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
-  .wrap { max-width:760px; margin:0 auto; padding:24px max(16px, env(safe-area-inset-left)); }
-  header h1 { margin:0 0 4px; font-size:1.5rem; }
-  header p { margin:0 0 20px; color:var(--muted); }
-  .chips { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 16px; }
-  .chip { border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:999px; padding:6px 12px; font-size:.85rem; cursor:pointer; }
-  .chip:hover { border-color:var(--brand); }
-  form { display:flex; gap:8px; margin-bottom:20px; }
-  input[type=text] { flex:1; min-width:0; padding:12px 14px; border:1px solid var(--line); border-radius:10px; background:var(--card); color:var(--ink); font-size:1rem; }
-  input[type=text]:focus { outline:2px solid var(--brand); border-color:transparent; }
-  button.send { padding:12px 18px; border:0; border-radius:10px; background:var(--brand); color:#fff; font-weight:600; font-size:1rem; cursor:pointer; }
-  @media (prefers-color-scheme: dark) { button.send { color:#06201d; } }
-  button.send:disabled { opacity:.6; cursor:wait; }
-  .turn { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:14px; }
-  .q { font-weight:600; margin:0 0 10px; overflow-wrap:anywhere; }
-  .a { margin:0 0 12px; white-space:pre-wrap; overflow-wrap:anywhere; }
-  .badge { display:inline-block; font-size:.75rem; font-weight:700; letter-spacing:.03em; padding:3px 10px; border-radius:999px; }
-  .b-doc { color:var(--doc); background:var(--doc-bg); } .b-tool { color:var(--tool); background:var(--tool-bg); }
-  .b-mix { color:var(--mix); background:var(--mix-bg); } .b-none { color:var(--none); background:var(--none-bg); }
-  .src { color:var(--muted); font-size:.8rem; margin-left:8px; overflow-wrap:anywhere; }
-  details { margin-top:10px; color:var(--muted); font-size:.85rem; } summary { cursor:pointer; }
-  .loading { color:var(--muted); } .err { color:#b42318; }
-  @media (prefers-color-scheme: dark) { .err { color:#ffb4a8; } }
-  footer { color:var(--muted); font-size:.8rem; margin-top:24px; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0b0d0e; --surface:#141718; --ink:#ececec; --muted:#8b9296; --line:#252a2c; --soft:#1a1e20;
+            --accent:#2dd4bf; --accent-ink:#04201c; --err:#ffb4a8; }
+  }
+  * { box-sizing:border-box; }
+  html, body { height:100%; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font:15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; -webkit-font-smoothing:antialiased; }
+  button { font:inherit; color:inherit; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+
+  .app { height:100dvh; display:flex; flex-direction:column; }
+  .bar { display:flex; align-items:center; justify-content:space-between; height:52px; flex:none;
+         padding:0 max(16px, env(safe-area-inset-left)); border-bottom:1px solid var(--line); background:var(--bg); }
+  .brand { display:flex; align-items:center; gap:10px; font-weight:600; letter-spacing:-.01em; }
+  .mark { width:24px; height:24px; border-radius:7px; background:var(--accent); color:var(--accent-ink);
+          display:grid; place-items:center; font-size:13px; font-weight:700; }
+  .ghost { border:1px solid var(--line); background:transparent; border-radius:8px; padding:5px 12px; font-size:13px; color:var(--muted); cursor:pointer; }
+  .ghost:hover { color:var(--ink); border-color:var(--muted); }
+
+  main { flex:1; overflow-y:auto; scroll-behavior:smooth; }
+  .col { max-width:720px; margin:0 auto; padding:28px max(16px, env(safe-area-inset-left)) 12px; }
+
+  .empty { padding-top:9vh; text-align:center; }
+  .empty h1 { margin:0 0 6px; font-size:1.65rem; font-weight:650; letter-spacing:-.02em; }
+  .empty p { margin:0 0 28px; color:var(--muted); }
+  .sugg { display:grid; grid-template-columns:1fr 1fr; gap:10px; text-align:left; }
+  .sugg button { border:1px solid var(--line); background:var(--surface); border-radius:12px; padding:12px 14px;
+                 font-size:14px; line-height:1.4; cursor:pointer; text-align:left; }
+  .sugg button:hover { border-color:var(--accent); }
+  @media (max-width:560px) { .sugg { grid-template-columns:1fr; } }
+
+  .msg { display:flex; gap:12px; margin:0 0 22px; }
+  .msg.user { justify-content:flex-end; }
+  .msg.user .bubble { background:var(--soft); border:1px solid var(--line); border-radius:16px 16px 4px 16px;
+                      padding:9px 14px; max-width:85%; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .avatar { flex:none; width:26px; height:26px; margin-top:2px; border-radius:8px; background:var(--accent); color:var(--accent-ink);
+            display:grid; place-items:center; font-size:12px; font-weight:700; }
+  .content { min-width:0; flex:1; }
+  .text { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .text.err { color:var(--err); }
+  .meta { display:flex; align-items:center; gap:10px; margin-top:8px; flex-wrap:wrap; }
+  .chip { font-size:12px; color:var(--muted); border:1px solid var(--line); border-radius:999px; padding:1px 10px; }
+  .link { border:0; background:none; padding:0; font-size:12px; color:var(--muted); cursor:pointer; text-decoration:underline; text-underline-offset:3px; }
+  .link:hover { color:var(--ink); }
+  .detail { margin-top:8px; padding:10px 12px; background:var(--soft); border:1px solid var(--line); border-radius:10px;
+            font-size:13px; color:var(--muted); overflow-wrap:anywhere; }
+  .detail b { color:var(--ink); font-weight:600; }
+
+  .dots { display:inline-flex; gap:4px; padding:8px 0; }
+  .dots i { width:6px; height:6px; border-radius:50%; background:var(--muted); animation:blink 1.2s infinite ease-in-out; }
+  .dots i:nth-child(2) { animation-delay:.15s; } .dots i:nth-child(3) { animation-delay:.3s; }
+  @keyframes blink { 0%,80%,100% { opacity:.25; } 40% { opacity:1; } }
+  @media (prefers-reduced-motion: reduce) { .dots i { animation:none; opacity:.6; } main { scroll-behavior:auto; } }
+
+  .composer { flex:none; padding:8px max(16px, env(safe-area-inset-left)) calc(10px + env(safe-area-inset-bottom)); background:var(--bg); }
+  .box { max-width:720px; margin:0 auto; display:flex; align-items:flex-end; gap:8px; background:var(--surface);
+         border:1px solid var(--line); border-radius:16px; padding:8px 8px 8px 16px; }
+  .box:focus-within { border-color:var(--accent); }
+  textarea { flex:1; min-width:0; border:0; outline:0; resize:none; background:transparent; color:var(--ink);
+             font:inherit; line-height:1.5; max-height:150px; padding:6px 0; }
+  textarea:focus-visible { outline:none; }
+  textarea::placeholder { color:var(--muted); }
+  .send { flex:none; width:36px; height:36px; border:0; border-radius:10px; background:var(--accent); color:var(--accent-ink);
+          display:grid; place-items:center; cursor:pointer; }
+  .send:disabled { opacity:.35; cursor:default; }
+  .note { max-width:720px; margin:8px auto 0; text-align:center; color:var(--muted); font-size:12px; }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <h1>Atlas SkillTech Admissions Helpdesk</h1>
-    <p>Ask about eligibility, fees, deadlines, scholarships, refunds, or check an application, seat or ticket.</p>
+<div class="app">
+  <header class="bar">
+    <div class="brand"><span class="mark">A</span><span>Atlas Helpdesk</span></div>
+    <button class="ghost" id="new" type="button">New chat</button>
   </header>
 
-  <div class="chips" id="chips"></div>
+  <main id="scroll">
+    <div class="col" id="thread" aria-live="polite"></div>
+  </main>
 
-  <form id="f">
-    <input type="text" id="q" maxlength="500" placeholder="Type your question..." autocomplete="off" required>
-    <button class="send" id="go" type="submit">Ask</button>
+  <form class="composer" id="f">
+    <div class="box">
+      <textarea id="q" rows="1" maxlength="500" aria-label="Your question" placeholder="Ask a question"></textarea>
+      <button class="send" id="go" type="submit" aria-label="Send" disabled>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+      </button>
+    </div>
+    <p class="note">Answers come from the university policy documents and live helpdesk data. All names and data are fictional.</p>
   </form>
-
-  <div id="log"></div>
-  <footer>Answers come only from the university policy documents and the live helpdesk tools. All names and data are fictional.</footer>
 </div>
 
 <script>
-const EXAMPLES = [
+const SUGGESTIONS = [
   "What is the yearly tuition for BBA?",
   "How many BCA seats are available?",
-  "What is the status of application APP1002?",
-  "My ID is APP1004. If I withdraw now, how much refund will I get? Do not withdraw yet.",
-  "What is the status?",
-  "What is on the cafeteria menu this week?"
+  "Check the status of application APP1002",
+  "How much refund would I get if I withdraw APP1004? Don't withdraw yet."
 ];
 const $ = id => document.getElementById(id);
-const log = $("log"), input = $("q"), go = $("go");
-
-EXAMPLES.forEach(t => {
-  const b = document.createElement("button");
-  b.type = "button"; b.className = "chip"; b.textContent = t;
-  b.onclick = () => { input.value = t; input.focus(); };
-  $("chips").appendChild(b);
-});
-
-function badge(source) {
-  const hasDoc = source.includes("document:"), hasTool = source.includes("tool:");
-  if (hasDoc && hasTool) return ["Policy + live data", "b-mix"];
-  if (hasDoc) return ["Policy document", "b-doc"];
-  if (hasTool) return ["Live data", "b-tool"];
-  return ["No source", "b-none"];
-}
+const thread = $("thread"), scroller = $("scroll"), input = $("q"), go = $("go");
+let busy = false;
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -89,38 +117,92 @@ function el(tag, cls, text) {
   if (text !== undefined) n.textContent = text;   // textContent only: model output is never treated as HTML
   return n;
 }
+const toBottom = () => scroller.scrollTo({ top: scroller.scrollHeight });
 
-$("f").addEventListener("submit", async e => {
-  e.preventDefault();
-  const query = input.value.trim();
-  if (!query) return;
-  const card = el("div", "turn");
-  card.appendChild(el("p", "q", query));
-  const body = el("p", "a loading", "Looking that up... (this can take a little while)");
-  card.appendChild(body);
-  log.prepend(card);
-  input.value = ""; go.disabled = true;
+function showEmpty() {
+  thread.replaceChildren();
+  const box = el("div", "empty");
+  box.appendChild(el("h1", "", "How can we help?"));
+  box.appendChild(el("p", "", "Ask about eligibility, fees, deadlines, scholarships, refunds, or check an application, seat or ticket."));
+  const grid = el("div", "sugg");
+  SUGGESTIONS.forEach(t => {
+    const b = el("button", "", t); b.type = "button";
+    b.onclick = () => ask(t);
+    grid.appendChild(b);
+  });
+  box.appendChild(grid);
+  thread.appendChild(box);
+}
+
+function label(source) {
+  const d = source.includes("document:"), t = source.includes("tool:");
+  return d && t ? "Policy + live data" : d ? "Policy" : t ? "Live data" : "No source";
+}
+
+function userMsg(text) {
+  const m = el("div", "msg user");
+  m.appendChild(el("div", "bubble", text));
+  thread.appendChild(m);
+}
+
+function pendingMsg() {
+  const m = el("div", "msg");
+  m.appendChild(el("div", "avatar", "A"));
+  const c = el("div", "content");
+  const dots = el("span", "dots"); dots.setAttribute("aria-label", "Looking that up");
+  dots.append(el("i"), el("i"), el("i"));
+  c.appendChild(dots);
+  m.appendChild(c); thread.appendChild(m);
+  return c;
+}
+
+function fill(c, data, failed) {
+  c.replaceChildren();
+  c.appendChild(el("p", failed ? "text err" : "text", failed ? data : data.answer));
+  if (failed) return;
+  const meta = el("div", "meta");
+  meta.appendChild(el("span", "chip", label(data.source || "none")));
+  const more = el("button", "link", "Details"); more.type = "button";
+  const detail = el("div", "detail"); detail.hidden = true;
+  const s = el("div"); s.append(el("b", "", "Source: "), document.createTextNode(data.source || "none"));
+  detail.appendChild(s);
+  if (data.confidence_or_reasoning) {
+    const r = el("div"); r.style.marginTop = "4px";
+    r.append(el("b", "", "How: "), document.createTextNode(data.confidence_or_reasoning));
+    detail.appendChild(r);
+  }
+  more.onclick = () => { detail.hidden = !detail.hidden; more.textContent = detail.hidden ? "Details" : "Hide details"; };
+  meta.appendChild(more);
+  c.append(meta, detail);
+}
+
+async function ask(text) {
+  text = (text || "").trim();
+  if (!text || busy) return;
+  busy = true; go.disabled = true;
+  if (thread.querySelector(".empty")) thread.replaceChildren();
+  userMsg(text);
+  const slot = pendingMsg();
+  input.value = ""; grow(); toBottom();
   try {
-    const res = await fetch("/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query }) });
+    const res = await fetch("/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: text }) });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Something went wrong");
-    body.className = "a"; body.textContent = data.answer;
-    const [label, cls] = badge(data.source || "none");
-    const row = el("div");
-    row.appendChild(el("span", "badge " + cls, label));
-    row.appendChild(el("span", "src", data.source));
-    card.appendChild(row);
-    if (data.confidence_or_reasoning) {
-      const d = el("details"); d.appendChild(el("summary", "", "How this was answered"));
-      d.appendChild(el("div", "", data.confidence_or_reasoning));
-      card.appendChild(d);
-    }
+    fill(slot, data, false);
   } catch (err) {
-    body.className = "a err"; body.textContent = err.message;
+    fill(slot, err.message || "Something went wrong", true);
   } finally {
-    go.disabled = false; input.focus();
+    busy = false; go.disabled = !input.value.trim(); toBottom(); input.focus();
   }
-});
+}
+
+function grow() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 150) + "px"; }
+input.addEventListener("input", () => { grow(); go.disabled = busy || !input.value.trim(); });
+input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(input.value); } });
+$("f").addEventListener("submit", e => { e.preventDefault(); ask(input.value); });
+$("new").addEventListener("click", () => { if (!busy) { showEmpty(); input.focus(); } });
+
+showEmpty();
 </script>
 </body>
 </html>

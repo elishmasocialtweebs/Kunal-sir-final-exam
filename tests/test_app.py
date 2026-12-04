@@ -37,7 +37,7 @@ class AppTests(unittest.TestCase):
     def test_page_is_served(self):
         with request.urlopen(self.base + "/") as r:
             html = r.read().decode()
-        self.assertIn("Atlas SkillTech Admissions Helpdesk", html)
+        self.assertIn("Atlas Helpdesk", html)
 
     def test_ask_returns_the_agent_result(self):
         code, body = self.post({"query": "What is the yearly tuition for BBA?"})

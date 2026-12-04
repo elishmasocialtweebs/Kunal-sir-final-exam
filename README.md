@@ -34,7 +34,7 @@ Model: chosen automatically from the models your Groq account offers (prefers `o
 ## Front end (optional)
 
 ```bash
-python app.py        # then open http://127.0.0.1:8000
+python app.py        # then open http://127.0.0.1:8000 (another port: python app.py --port 8765)
 ```
 
 A small web page that asks the same agent. It uses only the standard library, listens on this computer only, and the API key
