@@ -65,8 +65,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8000)
     args = ap.parse_args()
-    if not (os.environ.get("GROQ_API_KEY") or os.environ.get("LLM_API_KEY")):
-        raise SystemExit("Set GROQ_API_KEY in this terminal first (export GROQ_API_KEY=...).")
+    if not agent.provider_config():
+        raise SystemExit("Set an API key in this terminal first, for example: export GROQ_API_KEY=...  (or ANTHROPIC_API_KEY / OPENAI_API_KEY)")
     srv = make_server(args.port)
     print(f"Helpdesk running at http://127.0.0.1:{args.port}   (Ctrl+C to stop)")
     try:

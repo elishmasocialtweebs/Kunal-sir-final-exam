@@ -7,14 +7,15 @@ and actions go through the backend functions in `tools_stub.py`. Every query ret
 
 ```bash
 pip install -r requirements.txt
-export GROQ_API_KEY=...             # set in your own terminal, never in the code
+export GROQ_API_KEY=...             # or ANTHROPIC_API_KEY / OPENAI_API_KEY; set in your own terminal, never in the code
 python run.py --queries queries.json --out results.json
 ```
 
 `queries.json` is a JSON list of question strings. `results.json` gets one object per query, in the same order:
 `query`, `answer`, `source`, `confidence_or_reasoning`.
 
-Model: chosen automatically from the models your Groq account offers (prefers `openai/gpt-oss-120b`).
+Provider: picked from the key that is set (Groq, Anthropic Claude, OpenAI, or `LLM_API_KEY` + `LLM_BASE_URL`); each is used through its
+OpenAI-compatible endpoint. Model: chosen automatically from the models the account offers (Groq: `openai/gpt-oss-120b`; Anthropic: `claude-sonnet-5-5`).
 Optional environment variables: `ATLAS_MODEL` (a specific model), `LLM_BASE_URL` + `LLM_API_KEY` (another OpenAI-compatible
 provider), `ATLAS_CONTEXT=full` (put all documents in the prompt instead of retrieving; only for comparison).
 

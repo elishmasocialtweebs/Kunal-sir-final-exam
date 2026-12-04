@@ -187,6 +187,36 @@ class Rag(Base):
         self.assertTrue(agent.LAST_TRACE["contexts"])
 
 
+class Providers(Base):
+    def tearDown(self):
+        agent._PROVIDER[0] = "groq"
+
+    def test_provider_is_chosen_from_the_key_that_is_set(self):
+        c = agent.provider_config
+        self.assertEqual(c({"GROQ_API_KEY": "k"})[0], "groq")
+        self.assertEqual(c({"ANTHROPIC_API_KEY": "k"}), ("anthropic", "https://api.anthropic.com/v1/", "k"))
+        self.assertEqual(c({"OPENAI_API_KEY": "k"}), ("openai", None, "k"))
+        self.assertEqual(c({"LLM_API_KEY": "k", "LLM_BASE_URL": "https://x/v1"}), ("custom", "https://x/v1", "k"))
+        self.assertIsNone(c({}))
+
+    def test_explicit_key_wins_over_the_others(self):
+        self.assertEqual(agent.provider_config({"LLM_API_KEY": "a", "GROQ_API_KEY": "b"})[0], "custom")
+
+    def test_each_provider_gets_its_own_model_list(self):
+        def client(ids):
+            return NS(models=NS(list=lambda: NS(data=[NS(id=i) for i in ids])))
+        agent._PROVIDER[0] = "anthropic"
+        self.assertEqual(agent.model_for(client(["claude-haiku-5-5", "claude-sonnet-5-5"])), "claude-sonnet-5-5")
+        agent._BAD.clear(); agent._AVAIL.clear()
+        agent._PROVIDER[0] = "openai"
+        self.assertEqual(agent.model_for(client(["whisper-1", "gpt-4o"])), "gpt-4o")
+
+    def test_anthropic_models_are_used_when_listing_is_not_possible(self):
+        agent._PROVIDER[0] = "anthropic"
+        broken = NS(models=NS(list=lambda: (_ for _ in ()).throw(RuntimeError("no listing"))))
+        self.assertEqual(agent.model_for(broken), "claude-sonnet-5-5")
+
+
 class Unavailable(Base):
     def test_message_uses_the_contact_details_from_the_document(self):
         msg = agent.unavailable_message(DOCS)

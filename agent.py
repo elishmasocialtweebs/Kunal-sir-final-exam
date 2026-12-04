@@ -28,6 +28,31 @@ MODEL = os.environ.get("ATLAS_MODEL", "")  # empty = choose automatically from w
 PREFERRED_MODELS = ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "meta-llama/llama-4-scout-17b-16e-instruct",
                     "openai/gpt-oss-20b", "qwen/qwen3.8-27b", "qwen/qwen3-32b", "llama-3.1-8b-instant"]
 BASE_URL = os.environ.get("LLM_BASE_URL", "https://api.groq.com/openai/v1")
+GROQ_URL, ANTHROPIC_URL = "https://api.groq.com/openai/v1", "https://api.anthropic.com/v1/"
+# preferred models per provider, best first; the first one the account can use is picked (see model_for)
+PROVIDER_MODELS = {
+    "groq": PREFERRED_MODELS,
+    "anthropic": ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"],
+    "openai": ["gpt-4.1", "gpt-4o", "gpt-4o-mini"],
+    "custom": [],
+}
+MODEL_HINTS = {"groq": ("llama", "gpt-oss"), "anthropic": ("claude",), "openai": ("gpt",), "custom": ()}
+_PROVIDER = ["groq"]  # set by make_client
+
+
+def provider_config(env=None):
+    """Which provider to use, from the keys present in the environment: (name, base_url, key) or None.
+    Order: an explicit LLM_API_KEY (+ LLM_BASE_URL), then GROQ_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY."""
+    env = os.environ if env is None else env
+    if env.get("LLM_API_KEY"):
+        return ("custom", env.get("LLM_BASE_URL") or GROQ_URL, env["LLM_API_KEY"])
+    if env.get("GROQ_API_KEY"):
+        return ("groq", env.get("LLM_BASE_URL") or GROQ_URL, env["GROQ_API_KEY"])
+    if env.get("ANTHROPIC_API_KEY"):
+        return ("anthropic", env.get("LLM_BASE_URL") or ANTHROPIC_URL, env["ANTHROPIC_API_KEY"])
+    if env.get("OPENAI_API_KEY"):
+        return ("openai", env.get("LLM_BASE_URL"), env["OPENAI_API_KEY"])
+    return None
 RETRIES, BACKOFF = 7, 2
 MALFORMED_TEMPS = [0.3, 0.6, 0.9]  # a retry at temperature 0 would repeat the same broken output
 MAX_TURNS = 8
@@ -292,17 +317,20 @@ def _available(client):
 
 
 def model_for(client):
-    """ATLAS_MODEL if set; otherwise the best preferred model this account can use and that has not misbehaved."""
+    """ATLAS_MODEL if set; otherwise the best preferred model of the current provider that this account can use."""
     if MODEL:
         return MODEL
+    preferred = PROVIDER_MODELS.get(_PROVIDER[0]) or PREFERRED_MODELS
     avail = _available(client)
     if avail is None:
-        pool = list(PREFERRED_MODELS)
+        pool = list(preferred)
     else:
-        pool = [m for m in PREFERRED_MODELS if m in avail] + \
-            sorted(m for m in avail if ("llama" in m or "gpt-oss" in m) and "guard" not in m and "safeguard" not in m and m not in PREFERRED_MODELS)
+        hints = MODEL_HINTS.get(_PROVIDER[0], ())
+        pool = [m for m in preferred if m in avail] + \
+            sorted(m for m in avail if hints and any(h in m for h in hints) and "guard" not in m and "safeguard" not in m
+                   and m not in preferred)
     pool = [m for m in pool if m not in _BAD] or pool
-    return pool[0] if pool else PREFERRED_MODELS[0]
+    return pool[0] if pool else (preferred[0] if preferred else "")
 
 
 def _openai_tools(tool_defs):
@@ -473,11 +501,16 @@ _STATE = {}
 
 
 def make_client():
-    key = os.environ.get("GROQ_API_KEY") or os.environ.get("LLM_API_KEY")
-    if not key:
-        raise RuntimeError("GROQ_API_KEY is not set in the environment")
-    from openai import OpenAI
-    return OpenAI(api_key=key, base_url=BASE_URL, timeout=60)
+    cfg = provider_config()
+    if not cfg:
+        raise RuntimeError("No API key found. Set GROQ_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY, or LLM_API_KEY (+ LLM_BASE_URL).")
+    name, base_url, key = cfg
+    _PROVIDER[0] = name
+    from openai import OpenAI  # every supported provider offers an OpenAI-compatible endpoint
+    kw = {"api_key": key, "timeout": 60}
+    if base_url:
+        kw["base_url"] = base_url
+    return OpenAI(**kw)
 
 
 def _corpus(mode=None):
