@@ -391,7 +391,7 @@ def chat(client, _deadline=None, **kw):
     - a malformed tool call (open models emit one now and then) is retried at a higher temperature, because the same request at
       temperature 0 would produce the same broken output; if the model still fails (or does not exist for this account) it is marked bad
       and the next available model is used."""
-    malformed_in_a_row = 0
+    malformed_in_a_row = overloaded_in_a_row = 0
     for attempt in range(RETRIES + 1):
         if _deadline is not None and time.perf_counter() >= _deadline:
             raise TimeoutError("deadline reached before the model service answered")
@@ -403,6 +403,11 @@ def chat(client, _deadline=None, **kw):
             malformed = any(k in low for k in ("tool_use_failed", "tool call validation failed", "parsing failed", "failed to parse",
                                                 "failed_generation", "could not be parsed"))
             missing_model = status == 404  # unknown model (or address): try the next model; the final error names the address
+            overloaded = status in (503, 529) or any(k in low for k in ("high demand", "overloaded", "unavailable"))
+            overloaded_in_a_row = overloaded_in_a_row + 1 if overloaded else 0
+            if overloaded and overloaded_in_a_row >= 2 and not MODEL:  # this model is busy: try the next one instead of waiting on it
+                _BAD.add(kw.get("model"))
+                kw["model"], kw["temperature"], overloaded_in_a_row = model_for(client), 0, 0
             if status == 429 and any(k in low for k in ("tokens per day", "(tpd)", "requests per day", "(rpd)", "perday", "per day")):
                 # the whole day's allowance for THIS model is gone: waiting is pointless, switch to another model
                 if MODEL:

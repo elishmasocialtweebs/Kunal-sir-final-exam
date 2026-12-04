@@ -259,6 +259,15 @@ class ProviderQuirks(Base):
         r, fake = ask("q", [NotFound(msg), [submit("ok")]])
         self.assertEqual(fake.used[1], "gemini-3.5-flash-lite")
 
+    def test_a_model_that_is_overloaded_twice_is_replaced(self):
+        class Busy(Exception):
+            status_code = 503
+        msg = "This model is currently experiencing high demand. Spikes in demand are usually temporary."
+        r, fake = ask("q", [Busy(msg), Busy(msg), [submit("ok")]])
+        self.assertEqual(r["answer"], "ok")
+        self.assertEqual(fake.used[0], fake.used[1])      # one retry on the same model
+        self.assertNotEqual(fake.used[1], fake.used[2])   # then the next model
+
     def test_gemini_style_daily_quota_message_switches_model(self):
         class Limited(Exception):
             status_code = 429
