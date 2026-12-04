@@ -342,28 +342,56 @@ def model_for(client):
     return pool[0] if pool else (preferred[0] if preferred else "")
 
 
-def warm_up(client, say=print, max_models=8):
+REASONING = os.environ.get("ATLAS_REASONING", "low")  # "low" thinks less (faster); "off" sends nothing; "medium"/"high" think more
+SLOW_PROBE_S = 8  # a model that needs longer than this for a tiny message is treated as slow right now
+
+
+def extra_args(model):
+    """Extra request settings that make answers faster. Only for models known to understand them; if a provider
+    rejects the setting, chat() drops it and retries."""
+    if REASONING in ("", "off", "none"):
+        return {}
+    if _PROVIDER[0] == "gemini" or (_PROVIDER[0] == "groq" and "gpt-oss" in str(model)):
+        return {"reasoning_effort": REASONING}
+    return {}
+
+
+def warm_up(client, say=print, max_models=6):
     """Find a model that is up right now: send each candidate a tiny message and skip the ones that are busy (503), retired (404)
     or out of quota (429); the first that answers becomes the one used. Returns its name. Costs a few tokens."""
     if MODEL:
         say(f"Using model {MODEL} (set by ATLAS_MODEL)")
         return MODEL
     probe = client.with_options(timeout=20, max_retries=0) if hasattr(client, "with_options") else client
+    works_slowly = []  # (seconds, model): answered, but slower than SLOW_PROBE_S
     for _ in range(max_models):
         m = model_for(client)
+        t0 = time.perf_counter()
         try:
-            probe.chat.completions.create(model=m, messages=[{"role": "user", "content": "Reply OK"}], max_tokens=8)
-            say(f"Using model {m}")
-            return m
+            probe.chat.completions.create(model=m, messages=[{"role": "user", "content": "Reply OK"}], max_tokens=8, **extra_args(m))
+            dt = time.perf_counter() - t0
+            if dt <= SLOW_PROBE_S:
+                say(f"Using model {m} (answered in {dt:.1f} s)")
+                return m
+            say(f"Model {m} works but is slow right now ({dt:.1f} s); checking the next one")
+            works_slowly.append((dt, m))
+            _BAD.add(m)
         except Exception as e:
             status = getattr(e, "status_code", None)
             if status in (401, 403):
                 raise  # a bad key is not a reason to try other models
             reason = {503: "busy", 529: "busy", 404: "not available", 429: "rate limited or out of quota"}.get(status, "error")
+            if status == 400 and "reasoning" in str(e).lower():
+                reason = "does not accept the reasoning setting"
             say(f"Skipping model {m}: {reason}")
             if m in _BAD:
                 break  # nothing new left to try
             _BAD.add(m)
+    if works_slowly:
+        dt, best = min(works_slowly)
+        _BAD.discard(best)
+        say(f"Using the fastest working model: {best} ({dt:.1f} s)")
+        return best
     return model_for(client)
 
 
@@ -425,6 +453,10 @@ def chat(client, _deadline=None, **kw):
         except Exception as e:
             status, text = getattr(e, "status_code", None), str(e)
             low = text.lower()
+            if status == 400 and "reasoning_effort" in kw and ("reasoning_effort" in low or ("reasoning" in low and any(
+                    k in low for k in ("not supported", "unsupported", "invalid", "unknown", "unrecognized")))):
+                kw.pop("reasoning_effort")  # this model does not take the setting: retry without it
+                continue
             malformed = any(k in low for k in ("tool_use_failed", "tool call validation failed", "parsing failed", "failed to parse",
                                                 "failed_generation", "could not be parsed"))
             missing_model = status == 404  # unknown model (or address): try the next model; the final error names the address
@@ -502,7 +534,8 @@ def run_agent(client, query, docs, system, index=None, deadline=None):
     for _ in range(MAX_TURNS):
         t1 = time.perf_counter()
         try:
-            resp = chat(client, _deadline=deadline, model=model_for(client), temperature=0, max_tokens=1200, tools=tools, tool_choice="auto", messages=messages)
+            m = model_for(client)
+            resp = chat(client, _deadline=deadline, model=m, temperature=0, max_tokens=1200, tools=tools, tool_choice="auto", messages=messages, **extra_args(m))
         except TimeoutError as e:
             trace()
             return {"query": query, "source": "none",

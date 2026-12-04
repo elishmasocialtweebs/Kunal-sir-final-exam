@@ -305,6 +305,41 @@ class WarmUp(Base):
         self.assertEqual(agent.model_for(c), third)  # later calls use it, not the busy ones
         self.assertEqual(sum("Skipping" in s for s in said), 2)
 
+    def test_a_fast_model_is_preferred_over_one_that_is_slow_right_now(self):
+        clock = [0.0]
+        real = agent.time.perf_counter
+        agent.time.perf_counter = lambda: clock[0]
+        first, second = agent.PROVIDER_MODELS["groq"][:2]
+        try:
+            class C:
+                def __init__(s):
+                    s.chat = s; s.completions = s
+                def create(s, **kw):
+                    clock[0] += 20.0 if kw["model"] == first else 1.0   # the first model takes 20 s, the second 1 s
+                    return NS(choices=[NS(message=NS(content="OK", tool_calls=None))])
+            c, said = C(), []
+            self.assertEqual(agent.warm_up(c, say=said.append), second)
+            self.assertTrue(any("slow right now" in s for s in said))
+        finally:
+            agent.time.perf_counter = real
+
+    def test_when_every_model_is_slow_the_fastest_one_is_used(self):
+        clock = [0.0]
+        real = agent.time.perf_counter
+        agent.time.perf_counter = lambda: clock[0]
+        names = agent.PROVIDER_MODELS["groq"][:3]
+        speed = {names[0]: 30.0, names[1]: 12.0, names[2]: 20.0}
+        try:
+            class C:
+                def __init__(s):
+                    s.chat = s; s.completions = s
+                def create(s, **kw):
+                    clock[0] += speed.get(kw["model"], 50.0)
+                    return NS(choices=[NS(message=NS(content="OK", tool_calls=None))])
+            self.assertEqual(agent.warm_up(C(), say=lambda s: None, max_models=3), names[1])
+        finally:
+            agent.time.perf_counter = real
+
     def test_a_bad_key_is_reported_not_worked_around(self):
         class Err(Exception):
             status_code = 401
@@ -318,6 +353,33 @@ class WarmUp(Base):
             self.assertEqual(agent.warm_up(self._client({}), say=lambda s: None), "my-model")
         finally:
             agent.MODEL = old
+
+
+class Reasoning(Base):
+    def tearDown(self):
+        agent._PROVIDER[0] = "groq"
+
+    def test_low_reasoning_is_requested_for_gemini_and_gpt_oss_only(self):
+        agent._PROVIDER[0] = "gemini"
+        self.assertEqual(agent.extra_args("gemini-3.8-flash"), {"reasoning_effort": "low"})
+        agent._PROVIDER[0] = "groq"
+        self.assertEqual(agent.extra_args("openai/gpt-oss-120b"), {"reasoning_effort": "low"})
+        self.assertEqual(agent.extra_args("llama-3.3-70b-versatile"), {})
+        agent._PROVIDER[0] = "anthropic"
+        self.assertEqual(agent.extra_args("claude-sonnet-5-5"), {})
+
+    def test_a_model_that_rejects_the_setting_is_retried_without_it(self):
+        class Bad(Exception):
+            status_code = 400
+        seen = []
+        class C(Fake):
+            def create(s, **kw):
+                seen.append("reasoning_effort" in kw)
+                return super().create(**kw)
+        c = C([Bad("Error code: 400 - Unsupported parameter: reasoning_effort"), [submit("ok")]])
+        r = agent.answer_query("q", client=c, docs=DOCS)
+        self.assertEqual(r["answer"], "ok")
+        self.assertEqual(seen, [True, False])
 
 
 class Unavailable(Base):

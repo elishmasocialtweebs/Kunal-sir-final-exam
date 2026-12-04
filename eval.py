@@ -36,7 +36,8 @@ JUDGE_MODEL = None  # set by --judge-model; each model has its own daily token a
 
 
 def ask_judge(client, prompt, key):
-    resp = agent.chat(client, model=JUDGE_MODEL or agent.model_for(client), temperature=0, max_tokens=300, messages=[{"role": "user", "content": prompt}])
+    m = JUDGE_MODEL or agent.model_for(client)
+    resp = agent.chat(client, model=m, temperature=0, max_tokens=300, messages=[{"role": "user", "content": prompt}], **agent.extra_args(m))
     text = resp.choices[0].message.content or ""
     m = re.search(r"\{.*\}", text, re.S)
     try:
