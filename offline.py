@@ -100,13 +100,14 @@ def policy_answer(query, docs, index, max_sentences=3):
     for e in retrieval.expansions(query, qt):
         weights.setdefault(e, retrieval.EXPANSION_WEIGHT)
     scored = []
-    for r in res["results"]:
+    for rank, r in enumerate(res["results"]):  # the search put the best-matching document first: that is evidence too
+        rank_boost = 1.5 if rank == 0 else 1.0
         doc_words = set(retrieval.tokens(r["document"].replace(".txt", "").replace("_", " ") + " " + r["title"]))
         for s in _sentences(r["text"]):
             st = set(retrieval.tokens(s))
             own = sum(index.bm.idf.get(t, 0.0) * w for t, w in weights.items() if t in st)
             clue = sum(index.bm.idf.get(t, 0.0) * w for t, w in weights.items() if t in doc_words)  # the document's name or title says it too
-            score = (own + 0.5 * clue) / (1 + 0.04 * len(st))
+            score = rank_boost * (own + 0.5 * clue) / (1 + 0.04 * len(st))
             if own > 0:
                 scored.append((score, r["document"], s))
     if not scored:

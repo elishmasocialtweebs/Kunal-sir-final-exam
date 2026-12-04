@@ -20,8 +20,8 @@ missing ID or programme), the refund is calculated from the brackets parsed out 
 classes and fee paid, and policy questions get the best-matching sentences from the same retrieval. A withdrawal only happens for a clear
 command with an ID, never for a question or hypothetical. It answers in well under a millisecond per question.
 It is weaker than the language model: it cannot do reasoning that goes beyond the text (for example, work out which scholarship band 85% falls in).
-`eval_offline.py` runs both question sets through it with no key: source routing 17/20 (practice) and 25/26 (extra), key facts present in
-14/20 and 24/26, abstention 7/7, no unsafe action. Those sets were also used while building it, so they are optimistic.
+`eval_offline.py` runs both question sets through it with no key: source routing 20/20 (practice) and 25/26 (extra), key facts present in
+17/20 and 23/26, abstention 7/7, no unsafe action. Those sets were also used while building it, so they are optimistic.
 
 ## Retrieval strategy
 1. **Chunking:** each document is cut into small overlapping windows of 3 lines (stride 2). Each chunk is indexed with its document
